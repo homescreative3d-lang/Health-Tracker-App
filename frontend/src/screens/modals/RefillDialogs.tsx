@@ -22,21 +22,45 @@ export function RefillDialog({
   ) => Promise<boolean>;
 }) {
   const { perDose, unit } = parseDose(medicine.doseAmount, medicine.form);
-  const [qty, setQty] = useState<number>(0);
+  const [qty, setQty] = useState<number | "">("");
   const [date, setDate] = useState(today());
   const [pharmacy, setPharmacy] = useState("");
   const [note, setNote] = useState("");
-  const [error, setError] = useState("");
+  const [errors, setErrors] = useState<{ qty?: string; date?: string }>({});
   const [busy, setBusy] = useState(false);
-  const after = (medicine.stockQuantity || 0) + (qty || 0);
+  const added = qty === "" ? 0 : qty;
+  const after = (medicine.stockQuantity || 0) + Math.max(0, added);
+
+  /** All problems with the form, keyed by field. */
+  const problems = () => ({
+    qty:
+      qty !== "" && qty < 0
+        ? `The number of ${unit}s can't be negative. Enter 1 or more.`
+        : !(added > 0)
+          ? `Enter how many ${unit}s you added. It must be 1 or more.`
+          : undefined,
+    date:
+      date > today()
+        ? "The refill date can't be after today. Pick today or an earlier date."
+        : undefined,
+  });
+
+  // A message disappears as soon as its field is corrected.
+  useEffect(() => {
+    setErrors((prev) => {
+      const now = problems();
+      return { qty: prev.qty && now.qty, date: prev.date && now.date };
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [qty, date]);
 
   /** Validates and saves. */
   const save = async () => {
-    if (!(qty > 0)) return setError(`Enter how many ${unit}s you added.`);
-    if (date > today()) return setError("The refill date can't be in the future.");
+    const e = problems();
+    if (e.qty || e.date) return setErrors(e);
     setBusy(true);
     const ok = await onRefill(medicine, {
-      quantity: qty,
+      quantity: added,
       date,
       pharmacy: pharmacy.trim() || undefined,
       note: note.trim() || undefined,
@@ -66,19 +90,22 @@ export function RefillDialog({
         <b>{formatQty(medicine.stockQuantity, unit)}</b>
       </div>
       <div className="form-grid">
-        <Field label={`How many ${unit}s did you add?`}>
+        <Field label={`How many ${unit}s did you add?`} required error={errors.qty}>
           <input
             className="input"
             type="number"
             inputMode="decimal"
             min={0}
             step="any"
-            value={qty || ""}
-            onChange={(e) => setQty(Number(e.target.value))}
+            onKeyDown={(e) => {
+              if (["-", "+", "e", "E"].includes(e.key)) e.preventDefault();
+            }}
+            value={qty}
+            onChange={(e) => setQty(e.target.value === "" ? "" : Number(e.target.value))}
             autoFocus
           />
         </Field>
-        <Field label="Refill date">
+        <Field label="Refill date" error={errors.date}>
           <input
             className="input"
             type="date"
@@ -99,12 +126,11 @@ export function RefillDialog({
           />
         </Field>
       </div>
-      {qty > 0 && (
+      {added > 0 && (
         <p className="refill-after">
           After refill: <b>{formatQty(after, unit)}</b> ≈ {Math.floor(after / perDose)} doses
         </p>
       )}
-      {error && <InlineError>{error}</InlineError>}
     </Modal>
   );
 }

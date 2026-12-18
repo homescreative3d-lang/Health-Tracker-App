@@ -40,6 +40,7 @@ export function AppNav({ tab, onNavigate, variant, footer }: AppNavProps) {
               <button
                 className={current === id ? "nav-item active" : "nav-item"}
                 aria-current={current === id ? "page" : undefined}
+                aria-label={label}
                 onClick={() => onNavigate(id)}
               >
                 <Icon size={variant === "side" ? 20 : 22} aria-hidden="true" />

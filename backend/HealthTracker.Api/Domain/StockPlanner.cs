@@ -36,9 +36,8 @@ public static class StockPlanner
     public static StockProjection Project(Medicine m, DateOnly today, int dosesRemainingToday, int days)
     {
         var (perDose, unit) = DoseQuantity.Parse(m.DoseAmount, m.Form);
-        var timesPerDay = DoseSchedule.Times(m).Count;
-        int DosesOn(DateOnly d) => d == today ? Math.Min(dosesRemainingToday, DoseSchedule.Occurs(m, d) ? timesPerDay : 0)
-            : DoseSchedule.Occurs(m, d) ? timesPerDay : 0;
+        int TimesOn(DateOnly d) => DoseSchedule.Occurs(m, d) ? DoseSchedule.TimesOn(m, d).Count : 0;
+        int DosesOn(DateOnly d) => d == today ? Math.Min(dosesRemainingToday, TimesOn(d)) : TimesOn(d);
 
         days = Math.Clamp(days, 1, 365);
         var windowDoses = 0;

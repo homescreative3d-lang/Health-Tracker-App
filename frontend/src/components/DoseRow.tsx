@@ -5,6 +5,7 @@ import {
   Clock3,
   CornerUpRight,
   Lock,
+  PackageX,
   RotateCcw,
   UserRound,
   X,
@@ -12,7 +13,7 @@ import {
 } from "lucide-react";
 import type { Dose } from "../api";
 import { dateLabel, fmtTime } from "../lib/dates";
-import { doseWindow, type DoseWindow } from "../lib/doseWindow";
+import { doseWindow, opensAt, type DoseWindow } from "../lib/doseWindow";
 import { useNow } from "../hooks/useNow";
 import { MedicineArt } from "./art/MedicineArt";
 
@@ -30,7 +31,13 @@ type DoseRowProps = {
   onReschedule?: (d: Dose) => void;
   /** False for read-only viewers (linked patients without permission): hides Take/Skip/Undo. */
   canAct?: boolean;
+  /** Shown as a warning on the card, e.g. "Out of stock: refill before Sat, 26 Dec". */
+  stockWarning?: string;
 };
+
+/** Formats a Date as `HH:mm` (local). */
+const toHHmm = (t: Date) =>
+  `${String(t.getHours()).padStart(2, "0")}:${String(t.getMinutes()).padStart(2, "0")}`;
 
 /** Status chip text, chip style and icon tone for a dose (from the patient's point of view). */
 function statusOf(d: Dose, w: DoseWindow) {
@@ -47,6 +54,7 @@ function statusOf(d: Dose, w: DoseWindow) {
     };
   if (w === "locked") return { label: "Missed", className: "status-danger", tone: "missed" };
   if (w === "upcoming") return { label: "Upcoming", className: "status-info", tone: "" };
+  if (w === "early") return { label: "Due soon", className: "status-info", tone: "" };
   // The API flags overdue doses "missed" as soon as the time passes, but they stay
   // actionable for an hour, so the UI presents them as due.
   return { label: "Due now", className: "status-pending", tone: "due" };
@@ -65,14 +73,22 @@ function activityClass(prev: string, next: string): string | null {
 /**
  * One dose in the schedule.
  *
- * - Mirrors the API's 1-hour action window (upcoming → due now → locked).
+ * - Mirrors the API's action window: recordable from 30 minutes early (upcoming → due soon →
+ *   due now → locked after 1 hour).
  * - Highlights the dose whose time is now with a glowing border; re-checks every 30 seconds.
  * - Status reads from the patient's side ("Taken"); the caregiver who recorded it is shown
  *   separately ("Recorded by Priya") only when it wasn't the patient themself.
  * - Rescheduled doses are marked on both ends: "Moved to …" and "Rescheduled · from …".
  * - Each action plays its own short animation.
  */
-export function DoseRow({ d, date, onDose, onReschedule, canAct = true }: DoseRowProps) {
+export function DoseRow({
+  d,
+  date,
+  onDose,
+  onReschedule,
+  canAct = true,
+  stockWarning,
+}: DoseRowProps) {
   const now = useNow();
   const [busy, setBusy] = useState<DoseAction | null>(null);
   const [showHistory, setShowHistory] = useState(false);
@@ -84,7 +100,9 @@ export function DoseRow({ d, date, onDose, onReschedule, canAct = true }: DoseRo
   const status = statusOf(d, actionWindow);
   const acted = d.status === "taken" || d.status === "skipped";
   const moved = d.status === "rescheduled";
+  const recordable = actionWindow === "open" || actionWindow === "early";
   const dueNow = actionWindow === "open" && !acted && !moved && canAct;
+  const canRecord = recordable && !acted && !moved && canAct;
   const canReschedule = !acted && !moved && !!onReschedule;
   const recordedBy =
     (acted || moved) && d.actionedByName && d.actionedByName.trim() !== (d.patientName || "").trim()
@@ -184,7 +202,7 @@ export function DoseRow({ d, date, onDose, onReschedule, canAct = true }: DoseRo
                 Reschedule
               </button>
             )}
-            {dueNow && (
+            {canRecord && (
               <>
                 <button className="btn soft sm" disabled={!!busy} onClick={() => run("skip")}>
                   <X size={15} aria-hidden="true" />
@@ -200,7 +218,7 @@ export function DoseRow({ d, date, onDose, onReschedule, canAct = true }: DoseRo
                 </button>
               </>
             )}
-            {canAct && ((actionWindow === "open" && acted) || moved) && (
+            {canAct && ((recordable && acted) || moved) && (
               <button
                 className="btn ghost sm undo-btn"
                 disabled={!!busy}
@@ -242,10 +260,17 @@ export function DoseRow({ d, date, onDose, onReschedule, canAct = true }: DoseRo
             )}
           </div>
         )}
+        {stockWarning && (
+          <span className="dose-hint dose-stock-warning" role="note">
+            <PackageX size={14} aria-hidden="true" />
+            {stockWarning}
+          </span>
+        )}
         {actionWindow === "upcoming" && !acted && !moved && (
           <span className="dose-hint">
             <Clock3 size={14} aria-hidden="true" />
-            Available at {fmtTime(d.time)}
+            You can mark this dose from {fmtTime(toHHmm(opensAt(date, d)))}. It's due at{" "}
+            {fmtTime(d.time)}.
           </span>
         )}
         {actionWindow === "locked" && !acted && !moved && (

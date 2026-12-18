@@ -88,6 +88,9 @@ export function FamilyManagement({
   const [q, setQ] = useState("");
   const [results, setResults] = useState<FamilyUser[]>([]);
   const [name, setName] = useState("");
+  const [nameError, setNameError] = useState("");
+  // Answer to a lookup that needs no server call (own email, existing member).
+  const [lookupNote, setLookupNote] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
   const [message, setMessage] = useState<{ text: string; error?: boolean } | null>(null);
   const [editing, setEditing] = useState(false);
@@ -99,14 +102,28 @@ export function FamilyManagement({
   const emailValid = EMAIL_RE.test(q.trim());
   const emailError =
     q.trim().length > 3 && !emailValid
-      ? "Enter a complete, valid email address (e.g. name@example.com)."
+      ? "Enter a full email address, for example name@example.com."
       : "";
 
   /** Looks up the typed email. */
   const findByEmail = async () => {
     if (!emailValid) return;
-    setLookup("searching");
     setMessage(null);
+    const email = q.trim().toLowerCase();
+    const me = active?.members.find((m) => m.isMe);
+    const member = active?.members.find((m) => (m.email || "").trim().toLowerCase() === email);
+    if (me && (me.email || "").trim().toLowerCase() === email) {
+      setResults([]);
+      setLookup("idle");
+      return setLookupNote(`This is your own email. You're already in ${active!.name}.`);
+    }
+    if (member) {
+      setResults([]);
+      setLookup("idle");
+      return setLookupNote(`${member.displayName} is already in this family.`);
+    }
+    setLookupNote("");
+    setLookup("searching");
     try {
       setResults(await api.familySearch(q.trim().toLowerCase()));
     } catch (e) {
@@ -197,25 +214,34 @@ export function FamilyManagement({
             </div>
           </div>
           <div className="family-create">
-            <Field label="Family name">
+            <Field label="Family name" required error={nameError}>
               <input
                 className="input"
                 value={name}
                 maxLength={80}
-                onChange={(e) => setName(e.target.value)}
+                onChange={(e) => {
+                  setName(e.target.value);
+                  if (e.target.value.trim()) setNameError("");
+                }}
                 placeholder="e.g. Sharma family"
               />
             </Field>
             <button
               className="btn primary"
-              disabled={!!busy || !name.trim()}
-              onClick={() =>
-                act(
+              disabled={!!busy}
+              onClick={(e) => {
+                if (!name.trim()) {
+                  setNameError("Enter a family name, for example Sharma family.");
+                  const input = e.currentTarget.parentElement?.querySelector("input");
+                  input?.focus();
+                  return;
+                }
+                void act(
                   "create",
                   () => api.createFamily(name.trim()),
                   "Family created. You're the admin.",
-                )
-              }
+                );
+              }}
             >
               <Plus size={16} aria-hidden="true" />
               {busy === "create" ? "Creating…" : "Create family"}
@@ -337,6 +363,7 @@ export function FamilyManagement({
                             setQ(e.target.value);
                             setLookup("idle");
                             setResults([]);
+                            setLookupNote("");
                           }}
                           placeholder="name@example.com"
                           aria-invalid={!!emailError}
@@ -360,12 +387,18 @@ export function FamilyManagement({
                     {emailError ||
                       "For privacy, people are found only by their exact email address."}
                   </small>
+                  {lookupNote && (
+                    <div className="notice info" role="status">
+                      <Users size={18} aria-hidden="true" />
+                      <p>{lookupNote}</p>
+                    </div>
+                  )}
                   {lookup === "done" && results.length === 0 && (
                     <div className="notice info">
                       <Mail size={18} aria-hidden="true" />
                       <p>
-                        No Tended account uses this email. Ask them to sign up first, then invite
-                        them.
+                        No Tended account uses this email. Check the spelling, or ask them to sign
+                        up first and then invite them.
                       </p>
                     </div>
                   )}

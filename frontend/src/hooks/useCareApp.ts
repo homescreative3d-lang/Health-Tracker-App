@@ -18,7 +18,7 @@ import {
 } from "../api";
 import { parseNotificationData, routeFor } from "../lib/notifications";
 import { confirmAction } from "../components/ConfirmHost";
-import { DAY_PARTS, dateLabel, fmtTime, part, today } from "../lib/dates";
+import { DAY_PARTS, dateLabel, fmtTime, longDate, part, today } from "../lib/dates";
 import { err } from "../lib/errors";
 import { HUB_TABS, type HubTab } from "../components/navigation/navItems";
 import type { DoseAction } from "../components/DoseRow";
@@ -208,6 +208,12 @@ export function useCareApp() {
     [patient?.id, selectedDate],
   );
 
+  // Today's dose count for the sidebar, so it doesn't follow whichever day the Calendar shows.
+  const [todayDoseCount, setTodayDoseCount] = useState(0);
+  useEffect(() => {
+    if (selectedDate === today()) setTodayDoseCount(doses.length);
+  }, [doses, selectedDate]);
+
   // Reload doses whenever the date or patient changes.
   useEffect(() => {
     if (user && patient?.id) refreshDoses().catch(fail);
@@ -373,7 +379,11 @@ export function useCareApp() {
             ? await api.skip(d.id, "Skipped by user")
             : await api.undo(d.id);
       setDoses((x) => x.map((v) => (v.id === updated.id ? updated : v)));
-      if (action !== "skip") setMeds(await api.getMedicines(patient!.id)); // supply count changed
+      // Stock, run-out date and refill reminders all depend on dose actions (skip included:
+      // a skipped dose no longer uses stock, so the run-out date moves).
+      const [m, n] = await Promise.all([api.getMedicines(patient!.id), api.getNotifications()]);
+      setMeds(m);
+      setNotifications(n);
       flash(
         action === "taken"
           ? `${d.medName} marked as taken`
@@ -488,7 +498,12 @@ export function useCareApp() {
     try {
       const updated = await api.rescheduleMedicine(m.id, effectiveDate, times, reason);
       setJustChangedMedicine(updated.id);
-      flash(`${m.name} rescheduled from ${dateLabel(effectiveDate)}`);
+      // The server starts the new times later when today's dose was already recorded.
+      flash(
+        updated.startDate > effectiveDate
+          ? `Today's ${m.name} dose stays as it was. The new times start ${longDate(updated.startDate)}.`
+          : `${m.name} rescheduled from ${dateLabel(effectiveDate)}`,
+      );
       await reloadPlan();
       setNotifications(await api.getNotifications());
       return true;
@@ -513,6 +528,7 @@ export function useCareApp() {
       );
       setJustChangedMedicine(m.id);
       await reloadPlan();
+      setNotifications(await api.getNotifications()); // refill reminders resolved by the refill
       return true;
     } catch (e) {
       fail(e);
@@ -559,7 +575,8 @@ export function useCareApp() {
   const pauseMedicine = async (id: string, start: string, reason: string) => {
     try {
       await api.pauseMedicine(id, start, undefined, reason);
-      flash("Medicine paused from " + start);
+      const name = meds.find((x) => x.id === id)?.name || "Medicine";
+      flash(`${name} paused from ${longDate(start)}`);
       await reloadPlan();
     } catch (e) {
       fail(e);
@@ -573,10 +590,16 @@ export function useCareApp() {
   const resumeMedicine = async (m: Medicine) => {
     try {
       await api.resumeMedicine(m.id);
-      flash(`${m.name} resumed`);
       await reloadPlan();
+      flash(`${m.name} resumed`);
     } catch (e) {
-      fail(e);
+      if (e instanceof ApiError && e.status === 401) return fail(e);
+      flash(
+        e instanceof ApiError && e.status >= 400 && e.status < 500
+          ? err(e)
+          : `Couldn't resume ${m.name}. Check your connection and try again.`,
+        true,
+      );
     }
   };
 
@@ -764,6 +787,7 @@ export function useCareApp() {
     patients,
     meds: activeMeds,
     allMeds: meds,
+    todayDoseCount,
     doses,
     grouped,
     family,

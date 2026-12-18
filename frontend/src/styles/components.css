@@ -1079,3 +1079,11 @@ select.input {
     background-position: 0 0;
   }
 }
+
+/* BUG-16: let the list shrink and scroll inside the popover; without min-height: 0 the flex
+   child overflowed and the popover's overflow: hidden cut off lower items' "Mark read". */
+.notification-popover .notification-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  overscroll-behavior: contain;
+}

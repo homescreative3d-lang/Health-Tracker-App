@@ -41,13 +41,56 @@ export const days = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 /** Liquids a medicine can be taken with. */
 export const liquids = ["No liquid needed", "Lukewarm water", "Milk", "Juice"];
 
-/** Time zones offered in notification settings. */
-export const timeZones = [
-  { id: "Asia/Kolkata", label: "Asia/Kolkata (IST)" },
-  { id: "UTC", label: "UTC" },
-  { id: "America/New_York", label: "America/New_York" },
-  { id: "Europe/London", label: "Europe/London" },
-];
+/** The device's own IANA time zone (e.g. "Asia/Kolkata"), or undefined if the browser doesn't say. */
+export const deviceTimeZone = (): string | undefined => {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || undefined;
+  } catch {
+    return undefined;
+  }
+};
+
+/** Short "UTC+05:30" style offset for a zone, for list labels. */
+const offsetLabel = (zone: string): string => {
+  try {
+    const part = new Intl.DateTimeFormat("en-US", { timeZone: zone, timeZoneName: "longOffset" })
+      .formatToParts(new Date())
+      .find((p) => p.type === "timeZoneName")?.value;
+    return part === "GMT" ? "UTC+00:00" : (part || "").replace("GMT", "UTC");
+  } catch {
+    return "";
+  }
+};
+
+/**
+ * Every IANA time zone the browser knows (falls back to a short list on old browsers),
+ * with the device's zone first.
+ */
+export const timeZones: { id: string; label: string }[] = (() => {
+  const intl = Intl as unknown as { supportedValuesOf?: (key: string) => string[] };
+  let ids: string[] = [];
+  try {
+    ids = intl.supportedValuesOf?.("timeZone") ?? [];
+  } catch {
+    ids = [];
+  }
+  if (!ids.length) ids = ["Asia/Kolkata", "UTC", "America/New_York", "Europe/London"];
+  if (!ids.includes("UTC")) ids = [...ids, "UTC"];
+  const device = deviceTimeZone();
+  if (device && !ids.includes(device)) ids = [device, ...ids];
+  const list = ids.map((id) => {
+    const offset = offsetLabel(id);
+    return { id, label: `${id.replace(/_/g, " ")}${offset ? ` (${offset})` : ""}` };
+  });
+  return device
+    ? [
+        ...list
+          .filter((z) => z.id === device)
+          .map((z) => ({ ...z, label: `${z.label} · this device` })),
+        ...list.filter((z) => z.id !== device),
+      ]
+    : list;
+})();
 
 /** Returns a fresh medicine draft with sensible defaults for the wizard. */
 export const blank = (): MedicineInput => ({

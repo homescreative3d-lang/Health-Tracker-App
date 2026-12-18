@@ -115,6 +115,19 @@ public class AuthService(AppDbContext db, IPasswordHasher<AppUser> h, ITokenServ
         {
             u = new AppUser { Email = email, DisplayName = r.DisplayName.Trim(), Phone = phone };
             u.PasswordHash = h.HashPassword(u, r.Password);
+            // Start in the device's time zone when the browser sends a valid one.
+            if (!string.IsNullOrWhiteSpace(r.TimeZoneId))
+            {
+                try
+                {
+                    TimeZoneInfo.FindSystemTimeZoneById(r.TimeZoneId.Trim());
+                    u.TimeZoneId = r.TimeZoneId.Trim();
+                }
+                catch (Exception ex) when (ex is TimeZoneNotFoundException or InvalidTimeZoneException)
+                {
+                    // keep the default
+                }
+            }
             db.Users.Add(u);
             db.Patients.Add(new Patient { UserId = u.Id });
         }

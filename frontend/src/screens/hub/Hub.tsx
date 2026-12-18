@@ -8,6 +8,7 @@ import { AppNav } from "../../components/navigation/AppNav";
 import { PageHeader } from "../../components/PageHeader";
 import { PatientContextBar } from "../../components/PatientContextBar";
 import { plural } from "../../lib/text";
+import { today } from "../../lib/dates";
 import { Today } from "./Today";
 import { Calendar } from "./Calendar";
 import { Medicines } from "./Medicines";
@@ -57,7 +58,7 @@ export function Hub() {
             <small>Care plan</small>
             <b>{patient.name || "No patient yet"}</b>
             <span className="muted">
-              {plural(meds.length, "medicine")} · {plural(app.doses.length, "dose")}
+              {plural(meds.length, "medicine")} · Today: {plural(app.todayDoseCount, "dose")}
             </span>
           </div>
           <AppNav
@@ -65,7 +66,11 @@ export function Hub() {
             onNavigate={setTab}
             variant="side"
             footer={
-              <button className="guide-link" onClick={() => app.setGuide(true)}>
+              <button
+                className="guide-link"
+                aria-label="How to use Tended"
+                onClick={() => app.setGuide(true)}
+              >
                 <BookOpen size={18} aria-hidden="true" />
                 <span>How to use Tended</span>
               </button>
@@ -222,6 +227,7 @@ export function Hub() {
         <RescheduleDialog
           dose={resched.dose}
           medicine={resched.medicine}
+          todayDoses={app.selectedDate === today() ? app.doses : undefined}
           onClose={() => setResched(null)}
           onRescheduleDose={app.rescheduleDose}
           onRescheduleMedicine={app.rescheduleMedicine}

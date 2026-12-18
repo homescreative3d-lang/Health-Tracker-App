@@ -1,3 +1,4 @@
+using HealthTracker.Api.Domain;
 using HealthTracker.Api.Data;
 using HealthTracker.Api.Infrastructure;
 using HealthTracker.Api.Services;
@@ -5,6 +6,7 @@ using Microsoft.EntityFrameworkCore;
 
 // Composition root: registers services, configures the HTTP pipeline and starts the API.
 var builder = WebApplication.CreateBuilder(args);
+DoseSchedule.EarlyActionMinutes = Math.Clamp(builder.Configuration.GetValue("Doses:EarlyActionMinutes", 30), 0, 120);
 
 builder.Services.AddControllers(o => o.Filters.Add<AccessGuard>());
 builder.Services.AddMemoryCache();
@@ -47,7 +49,21 @@ app.UseAuthorization();
 app.MapControllers();
 app.MapGet("/api/health", async (AppDbContext db, INeonObjectStorage storage) =>
     await db.Database.CanConnectAsync()
-        ? Results.Ok(new { status = "ok", database = "connected", storage = storage.IsConfigured ? "configured" : "missing" })
+        ? Results.Ok(new
+        {
+            status = "ok",
+            database = "connected",
+            storage = storage.IsConfigured ? "configured" : "missing",
+            // Reminder scheduler status, to diagnose missing dose reminders without server logs.
+            scheduler = new
+            {
+                provider = NotificationScheduler.LastProvider,
+                lastRunAt = NotificationScheduler.LastRunAt,
+                lastRunSeconds = NotificationScheduler.LastRunDuration?.TotalSeconds,
+                lastRunErrors = NotificationScheduler.LastRunErrors,
+                lastError = NotificationScheduler.LastError
+            }
+        })
         : Results.StatusCode(StatusCodes.Status503ServiceUnavailable))
     .WithName("Health")
     .WithTags("Health")

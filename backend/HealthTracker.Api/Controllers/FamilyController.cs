@@ -25,7 +25,7 @@ namespace HealthTracker.Api.Controllers;
 [Authorize]
 [RequiresFeature("family_sharing")]
 [Route("api/family")]
-public class FamilyController(AppDbContext db, IPushNotificationService push, INeonObjectStorage storage) : ApiControllerBase
+public class FamilyController(AppDbContext db, IPushNotificationService push, INeonObjectStorage storage, IAuditTrail audit) : ApiControllerBase
 {
     Guid U => CurrentUserId;
 
@@ -83,7 +83,9 @@ public class FamilyController(AppDbContext db, IPushNotificationService push, IN
     {
         var email = q.Trim().ToLowerInvariant();
         if (!System.Text.RegularExpressions.Regex.IsMatch(email, @"^[^@\s]+@[^@\s]+\.[^@\s]{2,}$"))
-            return BadRequestMessage("Enter a complete, valid email address.");
+            return BadRequestMessage("Enter a full email address, for example name@example.com.");
+        if (await db.Users.AnyAsync(x => x.Id == U && x.Email == email))
+            return BadRequestMessage("This is your own email. Enter the email of the person you want to add.");
         var user = await db.Users.Where(x => x.Id != U && x.Email == email && !x.IsDeleted)
             .Select(x => new { x.Id, x.Email, x.DisplayName, x.ProfileImageUrl })
             .FirstOrDefaultAsync();
@@ -145,6 +147,7 @@ public class FamilyController(AppDbContext db, IPushNotificationService push, IN
         // Joining a family elsewhere is no longer possible: withdraw invitations addressed to this user.
         foreach (var inv in await db.FamilyInvites.Where(i => i.InviteeUserId == U && i.Status == "pending").ToListAsync())
             inv.Status = "expired";
+        await LogFamily(f, "family_created", $"{f.Name} created");
         await db.SaveChangesAsync();
         return Ok(new { f.Id, f.Name });
     }
@@ -178,9 +181,20 @@ public class FamilyController(AppDbContext db, IPushNotificationService push, IN
             f.PhotoKey = null;
         if (f.PhotoKey != old && !string.IsNullOrWhiteSpace(old))
             await storage.DeleteAsync("users", old);
+        await LogFamily(f, "family_updated", $"{f.Name} family details edited");
         await db.SaveChangesAsync();
         await Notify(await MemberIds(f.Id), "family_updated", "Family updated", $"{await NameOf(U)} updated the family details for {f.Name}.", new { familyId = f.Id });
         return Ok(new { f.Id, f.Name, PhotoUrl = Photo(f.PhotoKey) });
+    }
+
+    /// <summary>
+    /// Records a family change in the Activity log of each of the caller's own patients
+    /// (the log is organised by patient). The caller saves the changes.
+    /// </summary>
+    async Task LogFamily(Family f, string action, string summary)
+    {
+        foreach (var patientId in await db.Patients.Where(p => p.UserId == U).Select(p => p.Id).ToListAsync())
+            await audit.RecordAsync(U, "family", f.Id, action, summary, patientId, null);
     }
 
     /// <summary>

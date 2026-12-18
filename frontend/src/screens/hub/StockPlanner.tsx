@@ -22,9 +22,9 @@ const howTaken = (r: StockPlanRow) =>
 
 /** Medium date or "—". */
 const shortDate = (v: string | null) =>
-  v
+  v && new Date(v).getFullYear() > 2000
     ? new Date(v).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })
-    : "—";
+    : "Not recorded";
 
 /**
  * Builds and downloads the stock report as a PDF (landscape A4, branded header, full table,

@@ -65,6 +65,7 @@ export function PatientDetails({
   /** Shown when no patient exists yet. */
   onAddPatient: () => void;
 }) {
+  const attachInput = useRef<HTMLInputElement>(null);
   const [activeSection, setActiveSection] = useState<
       "personal" | "history" | "attachments" | "medicines"
     >("personal"),
@@ -544,20 +545,27 @@ export function PatientDetails({
                 </div>
                 {editing && (
                   <div className="attachment-add-actions">
-                    <label className="btn soft upload-btn">
-                      <FileImage size={15} />
+                    <button
+                      type="button"
+                      className="btn soft upload-btn"
+                      onClick={() => attachInput.current?.click()}
+                    >
+                      <FileImage size={15} aria-hidden="true" />
                       Gallery / files
-                      <input
-                        type="file"
-                        multiple
-                        accept=".jpg,.jpeg,.png,.heic,.heif,.pdf,.xlsx,image/jpeg,image/png,image/heic,image/heif,application/pdf,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-                        hidden
-                        onChange={(e) => {
-                          void addFiles(e.currentTarget.files);
-                          e.currentTarget.value = "";
-                        }}
-                      />
-                    </label>
+                    </button>
+                    <input
+                      ref={attachInput}
+                      tabIndex={-1}
+                      aria-label="Add attachments from your files"
+                      type="file"
+                      multiple
+                      accept=".jpg,.jpeg,.png,.heic,.heif,.pdf,.xlsx,image/jpeg,image/png,image/heic,image/heif,application/pdf,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                      hidden
+                      onChange={(e) => {
+                        void addFiles(e.currentTarget.files);
+                        e.currentTarget.value = "";
+                      }}
+                    />
                     <button
                       type="button"
                       className="btn soft upload-btn"

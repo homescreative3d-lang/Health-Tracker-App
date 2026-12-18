@@ -79,7 +79,7 @@ public class DoseService(AppDbContext db, IPatientAccessService access, ICareTea
         {
             if (!DoseSchedule.Occurs(m, date))
                 continue;
-            foreach (var time in DoseSchedule.Times(m))
+            foreach (var time in DoseSchedule.TimesOn(m, date))
             {
                 if (!byKey.TryGetValue($"{m.Id}:{time}", out var d))
                 {
@@ -168,8 +168,8 @@ public class DoseService(AppDbContext db, IPatientAccessService access, ICareTea
         var x = await Event(uid, id);
         var now = DateTimeOffset.UtcNow;
         var scheduled = ScheduledAt(x.Dose, Zone(x.OwnerTimeZone));
-        if (now < scheduled)
-            throw new InvalidOperationException("This dose cannot be taken before its scheduled time.");
+        if (now < scheduled.AddMinutes(-DoseSchedule.EarlyActionMinutes))
+            throw new InvalidOperationException($"This dose can be taken from {DoseSchedule.EarlyActionMinutes} minutes before its scheduled time.");
         if (now > scheduled.AddHours(1))
             throw new InvalidOperationException("This dose is locked. It can only be marked taken within 1 hour of the scheduled time.");
         var (perDose, unit) = DoseQuantity.Parse(x.Medicine.DoseAmount, x.Medicine.Form);
@@ -193,8 +193,8 @@ public class DoseService(AppDbContext db, IPatientAccessService access, ICareTea
         var x = await Event(uid, id);
         var now = DateTimeOffset.UtcNow;
         var scheduled = ScheduledAt(x.Dose, Zone(x.OwnerTimeZone));
-        if (now < scheduled)
-            throw new InvalidOperationException("This dose cannot be skipped before its scheduled time.");
+        if (now < scheduled.AddMinutes(-DoseSchedule.EarlyActionMinutes))
+            throw new InvalidOperationException($"This dose can be skipped from {DoseSchedule.EarlyActionMinutes} minutes before its scheduled time.");
         if (now > scheduled.AddHours(1))
             throw new InvalidOperationException("This dose is locked after 1 hour.");
         x.Dose.Status = "skipped";
@@ -294,6 +294,8 @@ public class DoseService(AppDbContext db, IPatientAccessService access, ICareTea
         x.Dose.MissedAt = null;
         x.Dose.ActionedByUserId = uid;
         await Audit(uid, x.Dose, x.Medicine, "undone", $"{x.Medicine.Name} reset to pending ({Slot(x.Dose.Date, x.Dose.Time)}); was {previous}");
+        if (previous == "taken")
+            await RefillNotices.ResolveIfStockedAsync(db, x.Medicine);
         await db.SaveChangesAsync();
         return Map(x.Dose, x.Medicine, x.Patient);
     }
@@ -306,7 +308,7 @@ public class DoseService(AppDbContext db, IPatientAccessService access, ICareTea
         var existing = await db.DoseEvents.FirstOrDefaultAsync(e => e.PatientId == p.Id && e.MedicineId == m.Id && e.Date == date && e.Time == time);
         if (existing is not null)
             return Map(existing, m, p);
-        if (!DoseSchedule.Occurs(m, date) || !DoseSchedule.Times(m).Contains(time))
+        if (!DoseSchedule.Occurs(m, date) || !DoseSchedule.TimesOn(m, date).Contains(time))
             throw new InvalidOperationException("This medicine isn't scheduled at that time.");
         var d = new DoseEvent { Id = VirtualId(p.Id, m.Id, date, time), PatientId = p.Id, MedicineId = m.Id, Date = date, Time = time };
         db.DoseEvents.Add(d);

@@ -215,7 +215,7 @@ export const faqs = [
   },
   {
     q: "What happens if a dose is missed?",
-    a: "Each dose can be marked taken or skipped from its scheduled time until one hour after. After that it's recorded as missed, you get a missed-dose alert, and it appears in history.",
+    a: "Each dose can be marked taken or skipped from 30 minutes before its scheduled time until one hour after. After that it's recorded as missed, you get a missed-dose alert, and it appears in history.",
   },
   {
     q: "Who can see my information?",
@@ -246,3 +246,54 @@ export const faqs = [
     a: "JPEG, PNG and HEIC photos, plus PDF and Excel files up to 10 MB each — handy for prescriptions and lab reports.",
   },
 ];
+
+/**
+ * One example day shared by the hero phone picture and the "Try it" demo, so both show the
+ * same medicines at the same times. `heroState` is how the phone picture shows each dose at
+ * {@link EXAMPLE_CLOCK}; its ring counts all four doses.
+ */
+export const EXAMPLE_DAY: {
+  part: "Morning" | "Afternoon" | "Evening" | "Night";
+  name: string;
+  strength: string;
+  meta: string;
+  /** 12-hour display time. */
+  time: string;
+  heroState: "taken" | "due" | "upcoming";
+}[] = [
+  {
+    part: "Morning",
+    name: "Metformin",
+    strength: "500 mg",
+    meta: "500 mg · with food",
+    time: "8:00 AM",
+    heroState: "taken",
+  },
+  {
+    part: "Afternoon",
+    name: "Vitamin D3",
+    strength: "1000 IU",
+    meta: "1000 IU",
+    time: "1:00 PM",
+    heroState: "taken",
+  },
+  {
+    part: "Evening",
+    name: "Amlodipine",
+    strength: "5 mg",
+    meta: "5 mg",
+    time: "7:00 PM",
+    heroState: "due",
+  },
+  {
+    part: "Night",
+    name: "Insulin glargine",
+    strength: "10 units",
+    meta: "10 units",
+    time: "9:30 PM",
+    heroState: "upcoming",
+  },
+];
+
+/** Clock shown on the hero phone (matches the doses' states above). */
+export const EXAMPLE_CLOCK = "7:02";

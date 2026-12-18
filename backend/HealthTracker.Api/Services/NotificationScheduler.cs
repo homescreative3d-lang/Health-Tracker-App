@@ -21,6 +21,21 @@ public class NotificationScheduler(IServiceScopeFactory scopes, ILogger<Notifica
 {
     private static readonly TimeSpan PollInterval = TimeSpan.FromSeconds(20);
 
+    /// <summary>When the last pass finished (UTC); shown by <c>/api/health</c>.</summary>
+    public static DateTimeOffset? LastRunAt { get; private set; }
+
+    /// <summary>How long the last pass took.</summary>
+    public static TimeSpan? LastRunDuration { get; private set; }
+
+    /// <summary>Provider that was active on the last pass (<c>dotnet</c>, <c>go</c> or <c>disabled</c>).</summary>
+    public static string LastProvider { get; private set; } = "unknown";
+
+    /// <summary>Number of users/doses that failed in the last pass (each is skipped, not the whole pass).</summary>
+    public static int LastRunErrors { get; private set; }
+
+    /// <summary>Most recent error message (no personal data).</summary>
+    public static string? LastError { get; private set; }
+
     /// <summary>
     /// Main loop: waits one interval after startup, then runs a tick every interval until shutdown.
     /// Errors are logged and the loop continues.
@@ -34,7 +49,11 @@ public class NotificationScheduler(IServiceScopeFactory scopes, ILogger<Notifica
             try
             {
                 using var scope = scopes.CreateScope();
-                await Tick(scope.ServiceProvider, stoppingToken);
+                var started = DateTimeOffset.UtcNow;
+                var errors = await Tick(scope.ServiceProvider, log, stoppingToken);
+                LastRunErrors = errors;
+                LastRunDuration = DateTimeOffset.UtcNow - started;
+                LastRunAt = DateTimeOffset.UtcNow;
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
             {
@@ -42,6 +61,7 @@ public class NotificationScheduler(IServiceScopeFactory scopes, ILogger<Notifica
             }
             catch (Exception ex)
             {
+                LastError = ex.Message;
                 log.LogError(ex, "Notification scheduler failed");
             }
 
@@ -54,7 +74,8 @@ public class NotificationScheduler(IServiceScopeFactory scopes, ILogger<Notifica
     /// </summary>
     /// <param name="services">Scoped service provider for this tick.</param>
     /// <param name="cancellationToken">Shutdown token.</param>
-    private static async Task Tick(IServiceProvider services, CancellationToken cancellationToken)
+    /// <returns>Number of users/doses skipped because of an error.</returns>
+    private static async Task<int> Tick(IServiceProvider services, ILogger log, CancellationToken cancellationToken)
     {
         var db = services.GetRequiredService<AppDbContext>();
         var access = services.GetRequiredService<IPatientAccessService>();
@@ -63,15 +84,43 @@ public class NotificationScheduler(IServiceScopeFactory scopes, ILogger<Notifica
                 FROM "NotificationRuntimeConfig"
                 WHERE "Id" = 1 AND "Enabled" = TRUE
                 """).FirstOrDefaultAsync(cancellationToken);
+        LastProvider = schedulerProvider ?? "disabled";
         if (!string.Equals(schedulerProvider, "dotnet", StringComparison.OrdinalIgnoreCase))
         {
-            return;
+            return 0;
         }
+
+        var errors = 0;
 
         var push = services.GetRequiredService<IPushNotificationService>();
         var now = DateTimeOffset.UtcNow;
         var users = await db.Users.AsNoTracking().Where(u => !u.IsDeleted).ToListAsync(cancellationToken);
         foreach (var user in users)
+        {
+            // BUG-02: one failing record used to abort the whole pass, so dose reminders stopped for
+            // every user after it (refill alerts, created earlier in the loop, still arrived). Each
+            // user is now isolated: errors are logged and the pass continues.
+            try
+            {
+                errors += await ProcessUser(db, access, push, user, now, log, cancellationToken);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                errors++;
+                LastError = ex.Message;
+                log.LogError(ex, "Reminders failed for user {UserId}", user.Id);
+                db.ChangeTracker.Clear();
+            }
+        }
+
+        return errors;
+    }
+
+    /// <summary>Processes one user's patients and medicines for the current pass.</summary>
+    /// <returns>Number of doses skipped because of an error.</returns>
+    private static async Task<int> ProcessUser(AppDbContext db, IPatientAccessService access, IPushNotificationService push, AppUser user, DateTimeOffset now, ILogger log, CancellationToken cancellationToken)
+    {
+        var errors = 0;
         {
             var timeZone = DoseSchedule.ResolveTimeZone(user.TimeZoneId);
             var localNow = TimeZoneInfo.ConvertTime(now, timeZone);
@@ -90,7 +139,7 @@ public class NotificationScheduler(IServiceScopeFactory scopes, ILogger<Notifica
                         continue;
                     }
 
-                    var doseTimes = DoseSchedule.Times(medicine);
+                    var doseTimes = DoseSchedule.TimesOn(medicine, localDate);
                     foreach (var doseTime in doseTimes)
                     {
                         if (!TimeOnly.TryParse(doseTime, out var timeOfDay))
@@ -100,26 +149,38 @@ public class NotificationScheduler(IServiceScopeFactory scopes, ILogger<Notifica
 
                         var scheduledLocal = localDate.ToDateTime(timeOfDay, DateTimeKind.Unspecified);
                         var scheduledUtc = new DateTimeOffset(scheduledLocal, timeZone.GetUtcOffset(scheduledLocal)).ToUniversalTime();
-                        var dose = await db.DoseEvents.SingleOrDefaultAsync(item => item.PatientId == patient.Id && item.MedicineId == medicine.Id && item.Date == localDate && item.Time == doseTime, cancellationToken);
-                        if (dose is null)
+                        try
                         {
-                            dose = new DoseEvent
+                            // FirstOrDefault (not Single): a duplicate row must not stop reminders.
+                            var dose = await db.DoseEvents.FirstOrDefaultAsync(item => item.PatientId == patient.Id && item.MedicineId == medicine.Id && item.Date == localDate && item.Time == doseTime, cancellationToken);
+                            if (dose is null)
                             {
-                                PatientId = patient.Id,
-                                MedicineId = medicine.Id,
-                                Date = localDate,
-                                Time = doseTime
-                            };
-                            db.DoseEvents.Add(dose);
-                            await db.SaveChangesAsync(cancellationToken);
-                        }
+                                dose = new DoseEvent
+                                {
+                                    PatientId = patient.Id,
+                                    MedicineId = medicine.Id,
+                                    Date = localDate,
+                                    Time = doseTime
+                                };
+                                db.DoseEvents.Add(dose);
+                                await db.SaveChangesAsync(cancellationToken);
+                            }
 
-                        if (dose.Status is "taken" or "skipped" or "rescheduled")
+                            if (dose.Status is "taken" or "skipped" or "rescheduled")
+                            {
+                                continue;
+                            }
+
+                            await ProcessReminders(db, push, user, patient, medicine, dose, scheduledUtc, timeOfDay, now, "", cancellationToken);
+                        }
+                        catch (Exception ex) when (ex is not OperationCanceledException)
                         {
-                            continue;
+                            // e.g. the app created the same dose row at the same moment; next pass retries.
+                            errors++;
+                            LastError = ex.Message;
+                            log.LogWarning(ex, "Reminder skipped for medicine {MedicineId} at {Time}", medicine.Id, doseTime);
+                            db.ChangeTracker.Clear();
                         }
-
-                        await ProcessReminders(db, push, user, patient, medicine, dose, scheduledUtc, timeOfDay, now, "", cancellationToken);
                     }
                 }
 
@@ -137,6 +198,8 @@ public class NotificationScheduler(IServiceScopeFactory scopes, ILogger<Notifica
                 }
             }
         }
+
+        return errors;
     }
 
     /// <summary>
@@ -159,7 +222,9 @@ public class NotificationScheduler(IServiceScopeFactory scopes, ILogger<Notifica
             }
         }
 
-        if (user.FinalNotificationEnabled && minutesUntilDose <= 0 && minutesUntilDose >= -1.0 && await Reserve(db, user.Id, dose.Id, "final", scheduledUtc, cancellationToken))
+        // Catch up: a slow or delayed pass still sends the on-time alert within the first hour
+        // (it used to be sent only if a pass happened in the exact minute of the dose).
+        if (user.FinalNotificationEnabled && minutesUntilDose <= 0 && minutesUntilDose > -60.0 && await Reserve(db, user.Id, dose.Id, "final", scheduledUtc, cancellationToken))
         {
             await Deliver(db, user.Id, patient, medicine, dose, "Medicine due now", $"{medicine.Name} ({medicine.Strength}) for {patient.Name} is due now{label}.", "dose_final", scheduledUtc, push, cancellationToken);
         }
@@ -182,7 +247,8 @@ public class NotificationScheduler(IServiceScopeFactory scopes, ILogger<Notifica
     /// </summary>
     private static async Task SendRefillReminderIfNeeded(AppDbContext db, IPushNotificationService push, AppUser user, Patient patient, Medicine medicine, DateOnly localDate, TimeZoneInfo timeZone, CancellationToken cancellationToken)
     {
-        if (!medicine.IsRecurring || medicine.SupplyCount > medicine.RefillThreshold)
+        // Rescheduled-away copies share stock with their replacement; only the current one reminds.
+        if (!medicine.IsRecurring || medicine.SupplyCount > medicine.RefillThreshold || (medicine.EndedOn.HasValue && medicine.EndedOn <= localDate))
         {
             return;
         }
@@ -215,7 +281,16 @@ public class NotificationScheduler(IServiceScopeFactory scopes, ILogger<Notifica
         db.Notifications.Add(new AppNotification { UserId = userId, Type = type, Title = title, Message = body, DataJson = JsonSerializer.Serialize(new { doseId = dose.Id, patientId = patient.Id, medicineId = medicine.Id, medicineForm = medicine.Form, type, deliveryStatus = sent ? "sent" : "failed" }) });
         if (!sent)
         {
-            db.Notifications.Add(new AppNotification { UserId = userId, Type = "notification_failed", Title = "Browser notification not delivered", Message = $"{title}: {medicine.Name} for {patient.Name}. Enable browser notifications or check the push subscription.", DataJson = JsonSerializer.Serialize(new { doseId = dose.Id, type }) });
+            // One "not delivered" notice per dose and alert type, not one per retry.
+            var failureAlreadyRecorded = await db.Notifications.AnyAsync(notification =>
+                notification.UserId == userId &&
+                notification.Type == "notification_failed" &&
+                notification.DataJson.Contains(dose.Id.ToString()) &&
+                notification.DataJson.Contains(type), cancellationToken);
+            if (!failureAlreadyRecorded)
+            {
+                db.Notifications.Add(new AppNotification { UserId = userId, Type = "notification_failed", Title = "Browser notification not delivered", Message = $"{title}: {medicine.Name} for {patient.Name}. Enable browser notifications or check the push subscription.", DataJson = JsonSerializer.Serialize(new { doseId = dose.Id, type }) });
+            }
         }
 
         await db.SaveChangesAsync(cancellationToken);

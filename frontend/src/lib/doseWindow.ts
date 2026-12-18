@@ -4,14 +4,32 @@ import { scheduledAt } from "./dates";
 /**
  * Where a dose sits relative to the API's action window.
  *
- * The API only accepts Take/Skip/Undo between the scheduled time and one hour after it
- * (see `DoseService` on the backend). Showing the buttons outside that window produced
- * avoidable error toasts, so the UI now mirrors the rule. The server stays authoritative.
+ * The API accepts Take/Skip from a short while before the scheduled time (people often take
+ * medicine a little early) until one hour after it (see `DoseService` on the backend). The UI
+ * mirrors the rule so buttons only show when they'll work. The server stays authoritative.
+ *
+ * - `upcoming`: too early to record.
+ * - `early`: can already be taken or skipped, but the scheduled time hasn't come yet.
+ * - `open`: due now.
+ * - `locked`: the window has closed.
  */
-export type DoseWindow = "upcoming" | "open" | "locked";
+export type DoseWindow = "upcoming" | "early" | "open" | "locked";
 
 /** Length of the action window after the scheduled time, in minutes. */
 export const ACTION_WINDOW_MINUTES = 60;
+
+/**
+ * Minutes before the scheduled time from which a dose can be taken or skipped
+ * (matches the server's `Doses:EarlyActionMinutes`, default 30; set `VITE_EARLY_ACTION_MINUTES`).
+ */
+export const EARLY_ACTION_MINUTES = (() => {
+  const v = Number(import.meta.env.VITE_EARLY_ACTION_MINUTES);
+  return Number.isFinite(v) && v >= 0 && v <= 120 ? v : 30;
+})();
+
+/** When a dose first becomes recordable (scheduled time minus the early window). */
+export const opensAt = (date: string, dose: Pick<Dose, "time">): Date =>
+  new Date(scheduledAt(date, dose.time).getTime() - EARLY_ACTION_MINUTES * 60_000);
 
 /**
  * Classifies a dose as upcoming (too early), open (actionable) or locked (window closed).
@@ -21,7 +39,8 @@ export const ACTION_WINDOW_MINUTES = 60;
  */
 export function doseWindow(date: string, dose: Pick<Dose, "time">, now = new Date()): DoseWindow {
   const at = scheduledAt(date, dose.time).getTime();
-  if (now.getTime() < at) return "upcoming";
+  if (now.getTime() < at - EARLY_ACTION_MINUTES * 60_000) return "upcoming";
+  if (now.getTime() < at) return "early";
   if (now.getTime() > at + ACTION_WINDOW_MINUTES * 60_000) return "locked";
   return "open";
 }
