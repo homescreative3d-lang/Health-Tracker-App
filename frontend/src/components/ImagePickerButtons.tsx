@@ -30,6 +30,7 @@ export function ImagePickerButtons({
   const app = useCare();
   const [camera, setCamera] = useState(false);
   const deviceCamera = useRef<HTMLInputElement>(null);
+  const gallery = useRef<HTMLInputElement>(null);
 
   /** Reads the chosen file, reports errors, and resets the input so the same file can be re-picked. */
   const handle = async (input: HTMLInputElement) => {
@@ -44,17 +45,24 @@ export function ImagePickerButtons({
   };
   return (
     <div className="photo-actions">
-      <label className="btn soft upload-btn">
+      {/* A real button (keyboard and screen-reader reachable) opening a hidden file input. */}
+      <button
+        type="button"
+        className="btn soft upload-btn"
+        aria-label={`Gallery: choose ${label} from your files`}
+        onClick={() => gallery.current?.click()}
+      >
         <FileImage size={16} aria-hidden="true" />
         Gallery
-        <input
-          type="file"
-          accept={IMAGE_ACCEPT}
-          hidden
-          aria-label={`Choose ${label} from gallery`}
-          onChange={(e) => void handle(e.currentTarget)}
-        />
-      </label>
+      </button>
+      <input
+        ref={gallery}
+        type="file"
+        accept={IMAGE_ACCEPT}
+        hidden
+        tabIndex={-1}
+        onChange={(e) => void handle(e.currentTarget)}
+      />
       <button
         type="button"
         className="btn soft upload-btn"

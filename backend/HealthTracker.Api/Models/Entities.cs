@@ -111,6 +111,13 @@ public class Medicine
 
     /// <summary>JSON array of the dose times before the schedule was rescheduled (shown as "was 8:00 AM").</summary>
     public string? PreviousTimesJson { get; set; }
+
+    /// <summary>
+    /// Local <c>HH:mm</c> time the medicine was added (or rescheduled) on its start date. On
+    /// <see cref="StartDate"/> only dose times later than this are scheduled, so adding a medicine in
+    /// the evening simply skips today's morning dose instead of creating a missed one.
+    /// </summary>
+    public string? FirstDoseTime { get; set; }
 }
 
 /// <summary>One scheduled dose of a medicine on a date/time, and what happened to it.</summary>

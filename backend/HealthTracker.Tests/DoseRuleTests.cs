@@ -53,11 +53,24 @@ public class DoseRuleTests
     {
         var now = TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow, TimeZoneInfo.FindSystemTimeZoneById("Asia/Kolkata"));
         // Add to the local date-time first so a time near midnight rolls over to tomorrow safely.
-        var scheduled = now.AddMinutes(30);
+        // More than the early window (30 minutes) ahead.
+        var scheduled = now.AddMinutes(45);
         var date = DateOnly.FromDateTime(scheduled.DateTime);
         var time = TimeOnly.FromDateTime(scheduled.DateTime).ToString("HH:mm");
         var x = Setup(date, time);
         await Assert.ThrowsAsync<InvalidOperationException>(() => x.Svc.Take(x.User, x.DoseId));
+    }
+
+    [Fact]
+    public async Task CanTakeUpToThirtyMinutesEarly()
+    {
+        var now = TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow, TimeZoneInfo.FindSystemTimeZoneById("Asia/Kolkata"));
+        var scheduled = now.AddMinutes(20);
+        var date = DateOnly.FromDateTime(scheduled.DateTime);
+        var time = TimeOnly.FromDateTime(scheduled.DateTime).ToString("HH:mm");
+        var x = Setup(date, time);
+        var d = await x.Svc.Take(x.User, x.DoseId);
+        Assert.Equal("taken", d.Status);
     }
 
     [Fact]

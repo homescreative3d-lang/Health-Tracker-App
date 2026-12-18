@@ -27,15 +27,20 @@ export function TimePicker({
   const [minute, setMinute] = useState("");
   const [period, setPeriod] = useState<"" | "AM" | "PM">("");
   const ready = hour !== "" && minute !== "" && period !== "";
+  // Explains why "Add time" did nothing (incomplete time, or a time that's already listed).
+  const [note, setNote] = useState("");
 
   /** Builds `HH:mm` from the selects and adds it (replacing it when `single`). */
   const addTime = () => {
-    if (!ready) return;
+    if (!ready) return setNote("Pick the hour, minute and AM/PM before adding the time.");
     let h = Number(hour) % 12;
     if (period === "PM") h += 12;
     const value = `${String(h).padStart(2, "0")}:${minute}`;
+    if (!single && times.includes(value))
+      return setNote(`${fmtTime(value)} is already in the list.`);
+    setNote("");
     if (single) onChange([value]);
-    else if (!times.includes(value)) onChange([...times, value].sort());
+    else onChange([...times, value].sort());
     setHour("");
     setMinute("");
     setPeriod("");
@@ -49,7 +54,13 @@ export function TimePicker({
       <div className={highlight ? "time-picker-controls needs-time" : "time-picker-controls"}>
         <label className="time-select">
           <span>Hour</span>
-          <select value={hour} onChange={(e) => setHour(e.target.value)}>
+          <select
+            value={hour}
+            onChange={(e) => {
+              setHour(e.target.value);
+              setNote("");
+            }}
+          >
             <option value="">--</option>
             {Array.from({ length: 12 }, (_, i) => i + 1).map((v) => (
               <option key={v} value={v}>
@@ -61,7 +72,13 @@ export function TimePicker({
         <span className="time-colon">:</span>
         <label className="time-select">
           <span>Minute</span>
-          <select value={minute} onChange={(e) => setMinute(e.target.value)}>
+          <select
+            value={minute}
+            onChange={(e) => {
+              setMinute(e.target.value);
+              setNote("");
+            }}
+          >
             <option value="">--</option>
             {Array.from({ length: 12 }, (_, i) => String(i * 5).padStart(2, "0")).map((v) => (
               <option key={v} value={v}>
@@ -72,17 +89,28 @@ export function TimePicker({
         </label>
         <label className="time-select period-select">
           <span>AM/PM</span>
-          <select value={period} onChange={(e) => setPeriod(e.target.value as "" | "AM" | "PM")}>
+          <select
+            value={period}
+            onChange={(e) => {
+              setPeriod(e.target.value as "" | "AM" | "PM");
+              setNote("");
+            }}
+          >
             <option value="">--</option>
             <option value="AM">AM</option>
             <option value="PM">PM</option>
           </select>
         </label>
-        <button type="button" className="btn soft time-add" onClick={addTime} disabled={!ready}>
+        <button type="button" className="btn soft time-add" onClick={addTime}>
           <Plus size={16} aria-hidden="true" />
           {single ? "Set time" : "Add time"}
         </button>
       </div>
+      {note && (
+        <small className="field-hint time-picker-note" role="status">
+          {note}
+        </small>
+      )}
       {times.length > 0 ? (
         <div className="selected-times">
           {times.map((t) => (
@@ -101,7 +129,8 @@ export function TimePicker({
         </div>
       ) : (
         <small className="field-hint time-empty">
-          No time chosen yet. Pick the hour, minute and AM/PM, then add it.
+          No time chosen yet. Pick the hour, minute and AM/PM, then tap{" "}
+          {single ? "Set time" : "Add time"}.
         </small>
       )}
     </div>

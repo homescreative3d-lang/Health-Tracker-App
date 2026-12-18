@@ -78,6 +78,17 @@ export const dateLabel = (d: string): string =>
         });
 
 /**
+ * Full readable date used in messages, e.g. "Fri, 18 Dec" (never a raw `YYYY-MM-DD`).
+ * @param d - Date in `YYYY-MM-DD` format.
+ */
+export const longDate = (d: string): string => {
+  const date = parseLocalDate(d);
+  const weekday = date.toLocaleDateString(undefined, { weekday: "short" });
+  const month = date.toLocaleDateString(undefined, { month: "short" });
+  return `${weekday}, ${date.getDate()} ${month}`;
+};
+
+/**
  * Returns the local Date at which a dose on `date` at `time` is scheduled.
  * @param date - Dose date (`YYYY-MM-DD`).
  * @param time - Dose time (`HH:mm`).

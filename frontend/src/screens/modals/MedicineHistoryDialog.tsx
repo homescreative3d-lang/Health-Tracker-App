@@ -18,6 +18,8 @@ export const ACTION_LABELS: Record<string, string> = {
   deleted: "Removed",
   schedule_changed: "Schedule changed",
   refilled: "Refilled",
+  family_created: "Family created",
+  family_updated: "Family edited",
 };
 
 /** Audit list (shared by the medicine dialog and History → Changes). */

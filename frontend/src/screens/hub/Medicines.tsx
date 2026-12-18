@@ -97,9 +97,10 @@ function StockGauge({ m }: { m: Medicine }) {
       </div>
       <small className="stock-meta">
         {m.runOutDate ? `Runs out ${dateLabel(m.runOutDate)}` : "Covers the schedule ahead"}
-        {m.lastRefillAt
+        {/* A missing date must never render as "Jan 1" (year 1 / epoch). */}
+        {m.lastRefillAt && new Date(m.lastRefillAt).getFullYear() > 2000
           ? ` · last filled ${new Date(m.lastRefillAt).toLocaleDateString(undefined, { day: "numeric", month: "short" })}`
-          : ""}
+          : " · last filled: not recorded"}
       </small>
     </div>
   );
@@ -126,6 +127,7 @@ export function Medicines({
   const [historyFor, setHistoryFor] = useState<Medicine | null>(null);
   const [pauseFor, setPauseFor] = useState<Medicine | null>(null);
   const [refillFor, setRefillFor] = useState<Medicine | null>(null);
+  const [resuming, setResuming] = useState<string | null>(null);
   const [trailFor, setTrailFor] = useState<Medicine | null>(null);
   const active = meds.filter((m) => !isPausedOn(m)).length;
   return (
@@ -238,9 +240,21 @@ export function Medicines({
                 {!readOnly && (
                   <div className="med-actions">
                     {paused ? (
-                      <button className="btn soft" onClick={() => onResume(m)}>
+                      <button
+                        className="btn soft"
+                        disabled={resuming === m.id}
+                        onClick={async () => {
+                          // One click = one resume (double clicks logged "Resumed" twice).
+                          setResuming(m.id);
+                          try {
+                            await onResume(m);
+                          } finally {
+                            setResuming(null);
+                          }
+                        }}
+                      >
                         <Play size={15} aria-hidden="true" />
-                        Resume
+                        {resuming === m.id ? "Resuming…" : "Resume"}
                       </button>
                     ) : (
                       <>

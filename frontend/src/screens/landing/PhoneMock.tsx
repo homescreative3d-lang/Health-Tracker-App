@@ -1,4 +1,6 @@
+import { Fragment } from "react";
 import { Bell, Check, Pill, Syringe, Users } from "lucide-react";
+import { EXAMPLE_CLOCK, EXAMPLE_DAY } from "./landingContent";
 
 /** Which product screen the mock phone shows. */
 export type PreviewKind = "today" | "refill" | "family";
@@ -40,6 +42,10 @@ function MiniDose({
   );
 }
 
+// The hero ring counts every dose of the example day (later ones included).
+const heroTaken = EXAMPLE_DAY.filter((d) => d.heroState === "taken").length;
+const heroPct = Math.round((heroTaken / EXAMPLE_DAY.length) * 100);
+
 /**
  * Animated phone mockup that previews a real Tended screen. Decorative: the carousel
  * slide's text carries the meaning, so the device is hidden from assistive tech.
@@ -50,7 +56,7 @@ export function PhoneMock({ kind }: { kind: PreviewKind }) {
       <div className="phone-notch" />
       <div className="phone-screen">
         <div className="phone-status">
-          <span>9:41</span>
+          <span>{EXAMPLE_CLOCK}</span>
           <span className="phone-brand">
             <img src="/tended-icon.svg" alt="" width={14} height={14} /> tended
           </span>
@@ -58,40 +64,33 @@ export function PhoneMock({ kind }: { kind: PreviewKind }) {
 
         {kind === "today" && (
           <>
-            <p className="phone-kicker">Good morning</p>
+            <p className="phone-kicker">Good evening</p>
             <h4 className="phone-title">Amma's doses today</h4>
             <div className="phone-ring-row">
-              <div className="phone-ring" style={{ ["--p" as string]: 66 }}>
-                <span>66%</span>
+              <div className="phone-ring" style={{ ["--p" as string]: heroPct }}>
+                <span>{heroPct}%</span>
               </div>
               <div className="phone-stats">
                 <span>
-                  <b>2</b> taken
+                  <b>{heroTaken}</b> taken
                 </span>
                 <span>
-                  <b>1</b> to go
+                  <b>{EXAMPLE_DAY.length - heroTaken}</b> to go
                 </span>
               </div>
             </div>
-            <div className="phone-group part-morning">Morning</div>
-            <MiniDose
-              name="Metformin"
-              meta="500 mg · with food"
-              time="8:00"
-              state="taken"
-              part="morning"
-            />
-            <MiniDose name="Amlodipine" meta="5 mg" time="9:00" state="taken" part="morning" />
-            <div className="phone-group part-afternoon">Afternoon</div>
-            <MiniDose name="Vitamin D3" meta="1000 IU" time="1:00" state="due" part="afternoon" />
-            <div className="phone-group part-night">Night</div>
-            <MiniDose
-              name="Insulin glargine"
-              meta="10 units"
-              time="9:30"
-              state="upcoming"
-              part="night"
-            />
+            {EXAMPLE_DAY.map((d) => (
+              <Fragment key={d.name}>
+                <div className={`phone-group part-${d.part.toLowerCase()}`}>{d.part}</div>
+                <MiniDose
+                  name={d.name}
+                  meta={d.meta}
+                  time={d.time.replace(/ (AM|PM)$/, "")}
+                  state={d.heroState}
+                  part={d.part.toLowerCase() as "morning" | "afternoon" | "evening" | "night"}
+                />
+              </Fragment>
+            ))}
           </>
         )}
 
@@ -104,21 +103,21 @@ export function PhoneMock({ kind }: { kind: PreviewKind }) {
                 <span className="dot amber" />
                 <span>
                   <b>Medicine reminder</b>
-                  <small>Metformin (500 mg) is due at 8:00 PM.</small>
+                  <small>Insulin glargine (10 units) is due at 9:30 PM.</small>
                 </span>
               </div>
               <div className="phone-note n2">
                 <span className="dot coral" />
                 <span>
                   <b>Refill reminder</b>
-                  <small>Amlodipine has 5 doses left. Time to refill.</small>
+                  <small>Metformin has 5 doses left. Time to refill.</small>
                 </span>
               </div>
               <div className="phone-note n3">
                 <span className="dot teal" />
                 <span>
                   <b>Medicine due now</b>
-                  <small>Insulin glargine (10 units) for Amma is due now.</small>
+                  <small>Amlodipine (5 mg) for Amma is due now.</small>
                 </span>
               </div>
             </div>

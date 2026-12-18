@@ -374,3 +374,14 @@
     top: calc(var(--topbar-h) + var(--safe-top) + 6px);
   }
 }
+
+/* BUG-17: on short windows the sidebar scrolls instead of squashing the Care plan card. */
+.side-intro {
+  flex-shrink: 0;
+}
+.sidebar .side-nav {
+  flex: 1 0 auto;
+}
+.side-intro .muted {
+  white-space: normal;
+}

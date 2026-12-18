@@ -2,14 +2,14 @@ import { useState } from "react";
 import type React from "react";
 import { Check, Moon, RotateCcw, Sun, Sunrise, Sunset } from "lucide-react";
 
-type Slot = { part: "Morning" | "Afternoon" | "Evening" | "Night"; med: string; time: string };
+import { EXAMPLE_DAY } from "./landingContent";
 
-const SLOTS: Slot[] = [
-  { part: "Morning", med: "Metformin 500 mg", time: "8:00 AM" },
-  { part: "Afternoon", med: "Vitamin D3", time: "1:00 PM" },
-  { part: "Evening", med: "Amlodipine 5 mg", time: "7:00 PM" },
-  { part: "Night", med: "Insulin 10 units", time: "9:30 PM" },
-];
+// Same example medicines and times as the hero phone picture.
+const SLOTS = EXAMPLE_DAY.map((d) => ({
+  part: d.part,
+  med: `${d.name} ${d.strength}`,
+  time: d.time,
+}));
 const ICON = { Morning: Sunrise, Afternoon: Sun, Evening: Sunset, Night: Moon };
 
 /**

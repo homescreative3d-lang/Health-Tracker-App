@@ -1,9 +1,9 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { PauseCircle } from "lucide-react";
 import type { Medicine } from "../../api";
 import { dateLabel, today } from "../../lib/dates";
 import { Field } from "../../components/Field";
-import { InlineError } from "../../components/InlineError";
+import { FieldError } from "../../components/FieldError";
 import { Modal } from "../../components/Modal";
 import { MedicineArt } from "../../components/art/MedicineArt";
 import { confirmAction } from "../../components/ConfirmHost";
@@ -35,11 +35,15 @@ export function PauseDialog({ medicine, startDate, onClose, onPause }: PauseDial
   const [reason, setReason] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  // Clear the reason error as soon as a reason is given.
+  useEffect(() => {
+    if (reason.trim().length >= 3) setError("");
+  }, [reason]);
 
   /** Validates, double-confirms, then pauses. */
   const submit = async () => {
     if (reason.trim().length < 3)
-      return setError("Tell us briefly why. It's saved in the change history.");
+      return setError("Choose a reason or type one. It's saved in the change history.");
     const ok = await confirmAction({
       title: `Pause ${medicine.name}?`,
       message: `No doses or reminders from ${dateLabel(start)} until you resume it from Medicines. Reason: “${reason.trim()}”.`,
@@ -82,8 +86,10 @@ export function PauseDialog({ medicine, startDate, onClose, onPause }: PauseDial
           onChange={(e) => setStart(e.target.value)}
         />
       </Field>
-      <div className="field">
-        <span className="field-label">Why are you pausing it?</span>
+      <div className={error ? "field has-error" : "field"}>
+        <span className="field-label">
+          Why are you pausing it? <em>required</em>
+        </span>
         <div className="chips">
           {QUICK_REASONS.map((r) => (
             <button
@@ -104,9 +110,11 @@ export function PauseDialog({ medicine, startDate, onClose, onPause }: PauseDial
           onChange={(e) => setReason(e.target.value)}
           placeholder="Or describe the reason"
           aria-label="Reason for pausing"
+          aria-invalid={!!error}
+          aria-describedby={error ? "pause-reason-error" : undefined}
         />
+        {error && <FieldError id="pause-reason-error">{error}</FieldError>}
       </div>
-      {error && <InlineError>{error}</InlineError>}
     </Modal>
   );
 }

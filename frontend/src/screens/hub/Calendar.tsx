@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { CalendarDays, ChevronLeft, ChevronRight, PauseCircle } from "lucide-react";
 import type { Dose, Medicine } from "../../api";
-import { addDays, dateLabel, parseLocalDate, today, type DayPart } from "../../lib/dates";
+import { addDays, dateLabel, longDate, parseLocalDate, today, type DayPart } from "../../lib/dates";
 import { plural } from "../../lib/text";
 import { isPausedOn } from "../../constants/options";
 import { DoseGroup } from "../../components/DoseGroup";
@@ -49,6 +49,14 @@ export function Calendar({
       : selectedDate;
   const days = Array.from({ length: 21 }, (_, i) => addDays(anchor, i - 7));
   const total = grouped.reduce((n, g) => n + g.items.length, 0);
+  /** Flags open doses on or after the medicine's projected run-out date. */
+  const stockWarning = (d: Dose): string | undefined => {
+    if (d.status !== "pending" && d.status !== "missed") return undefined;
+    const runOut = meds.find((m) => m.id === d.medicineId)?.runOutDate;
+    return runOut && selectedDate >= runOut && selectedDate >= today()
+      ? `Out of stock: refill before ${longDate(runOut)}`
+      : undefined;
+  };
   const pausable = meds.filter((m) => !isPausedOn(m, selectedDate));
 
   // Keep the active day visible in the horizontally scrolling strip.
@@ -141,6 +149,7 @@ export function Calendar({
                   d={d}
                   key={d.id}
                   date={selectedDate}
+                  stockWarning={stockWarning(d)}
                   onDose={onDose}
                   onReschedule={onReschedule}
                   canAct={canAct}

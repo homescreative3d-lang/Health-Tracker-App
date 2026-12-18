@@ -17,7 +17,7 @@ namespace HealthTracker.Api.Controllers;
 /// </remarks>
 [Authorize]
 [Route("api/patient")]
-public class PatientController(AppDbContext db, INeonObjectStorage storage, IPatientAccessService access, IPatientLinker linker) : ApiControllerBase
+public class PatientController(AppDbContext db, INeonObjectStorage storage, IPatientAccessService access, IPatientLinker linker, IAuditTrail audit) : ApiControllerBase
 {
     Guid U => CurrentUserId;
 
@@ -72,6 +72,7 @@ public class PatientController(AppDbContext db, INeonObjectStorage storage, IPat
         await UpdateAttachments(p, r.Attachments);
         db.Patients.Add(p);
         await linker.SyncPatientAsync(p, "");
+        await audit.RecordAsync(U, "patient", p.Id, "created", $"{p.Name} added as a patient", p.Id, null);
         await db.SaveChangesAsync();
         return Ok(await Map(p));
     }
@@ -115,6 +116,8 @@ public class PatientController(AppDbContext db, INeonObjectStorage storage, IPat
         if (p is null)
             return NotFound();
         var old = p.ProfileImageUrl;
+        // The sign-up placeholder patient gets its name during onboarding: that is when it's "added".
+        var isFirstSave = string.IsNullOrWhiteSpace(p.Name);
         p.Name = r.Name.Trim();
         p.Dob = ParseDob(r.Dob);
         p.ConditionsJson = JsonSerializer.Serialize(r.Conditions ?? []);
@@ -145,6 +148,8 @@ public class PatientController(AppDbContext db, INeonObjectStorage storage, IPat
             await storage.DeleteAsync("patient", old);
         await UpdateAttachments(p, r.Attachments);
         await linker.SyncPatientAsync(p, previousEmail);
+        await audit.RecordAsync(U, "patient", p.Id, isFirstSave ? "created" : "updated",
+            isFirstSave ? $"{p.Name} added as a patient" : $"{p.Name}'s details edited", p.Id, null);
         await db.SaveChangesAsync();
         return Ok(await Map(p));
     }

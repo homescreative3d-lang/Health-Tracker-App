@@ -36,7 +36,7 @@ public class MedicinesController(AppDbContext db, IPatientAccessService access, 
         var meds = await db.Medicines.Where(x => x.PatientId == p.Id).ToListAsync();
         var proj = await Projections(p, meds, 1);
         var refills = await LastRefills(meds.Select(m => m.Id).ToList());
-        return Ok(meds.Select(m => Map(m, p, proj[m.Id], refills.GetValueOrDefault(m.Id))));
+        return Ok(meds.Select(m => Map(m, p, proj[m.Id], refills.TryGetValue(m.Id, out var at) ? at : null)));
     }
 
     /// <summary>
@@ -63,8 +63,11 @@ public class MedicinesController(AppDbContext db, IPatientAccessService access, 
         Apply(m, r);
         var (perDose, unit) = DoseQuantity.Parse(m.DoseAmount, m.Form);
         var qty = r.StockQuantity ?? r.SupplyCount * perDose;
-        if (qty <= 0)
+        if (qty < 0)
+            return BadRequestMessage($"The number of {unit}s can't be negative. Enter 0 or more.");
+        if (qty == 0)
             return BadRequestMessage($"Enter how many {unit}s you have (more than 0).");
+        await StampFirstDoseTime(m, p, null);
         m.StockUnit = unit;
         m.StockQuantity = qty;
         m.LastRefillAt = DateTimeOffset.UtcNow;
@@ -98,18 +101,21 @@ public class MedicinesController(AppDbContext db, IPatientAccessService access, 
         if (!r.IsRecurring && r.RefillThreshold != 0)
             return BadRequest(new { message = "Refill threshold must be disabled for non-recurring medicines." });
         var before = new { m.Name, m.Strength, m.Form, m.TimesJson, m.FrequencyPattern, m.SupplyCount, m.DoseAmount };
+        var previousStart = m.StartDate;
         Apply(m, r);
+        await StampFirstDoseTime(m, p, previousStart);
         var (_, unit) = DoseQuantity.Parse(m.DoseAmount, m.Form);
         m.StockUnit = unit;
         if (r.StockQuantity is decimal qty && qty != m.StockQuantity)
         {
             if (qty < 0)
-                return BadRequestMessage("Stock can't be negative.");
+                return BadRequestMessage($"The number of {unit}s can't be negative. Enter 0 or more.");
             db.RefillLogs.Add(new RefillLog { MedicineId = m.Id, PatientId = p.Id, Kind = "adjustment", Quantity = qty - m.StockQuantity, Unit = unit, StockAfter = qty, ActorUserId = CurrentUserId, ActorName = await ActorName(), Note = "Corrected while editing" });
             m.StockQuantity = qty;
         }
 
         StockPlanner.SyncDoses(m);
+        await RefillNotices.ResolveIfStockedAsync(db, m);
         await audit.RecordAsync(CurrentUserId, "medicine", m.Id, "updated", $"{m.Name} details edited", p.Id, m.Id, null,
             new { before, after = new { m.Name, m.Strength, m.Form, m.TimesJson, m.FrequencyPattern, m.SupplyCount, m.DoseAmount } });
         await db.SaveChangesAsync();
@@ -172,11 +178,28 @@ public class MedicinesController(AppDbContext db, IPatientAccessService access, 
     {
         var proj = await Projections(p, [m], 1);
         var last = await LastRefills([m.Id]);
-        return Map(m, p, proj[m.Id], last.GetValueOrDefault(m.Id));
+        return Map(m, p, proj[m.Id], last.TryGetValue(m.Id, out var at) ? at : null);
     }
 
     /// <summary>Display name of the caller (stored on refill entries).</summary>
     async Task<string> ActorName() => await db.Users.Where(u => u.Id == CurrentUserId).Select(u => u.DisplayName).FirstOrDefaultAsync() ?? "Someone";
+
+    /// <summary>
+    /// When a medicine starts today, remembers the current local time so dose times that have
+    /// already passed today are skipped (they start tomorrow) instead of showing as missed.
+    /// Keeps the existing stamp when an edit leaves the start date unchanged.
+    /// </summary>
+    /// <param name="m">Medicine being created or edited.</param>
+    /// <param name="p">Its patient (the owner's time zone decides "today").</param>
+    /// <param name="previousStart">Start date before the edit, or null when creating.</param>
+    async Task StampFirstDoseTime(Medicine m, Patient p, DateOnly? previousStart)
+    {
+        if (previousStart == m.StartDate)
+            return;
+        var owner = await db.Users.FindAsync(p.UserId);
+        var zone = DoseSchedule.ResolveTimeZone(owner?.TimeZoneId);
+        m.FirstDoseTime = m.StartDate == DoseSchedule.LocalToday(zone) ? DoseSchedule.LocalTimeNow(zone) : null;
+    }
 
     /// <summary>Latest fill date per medicine (from the refill trail).</summary>
     async Task<Dictionary<Guid, DateTimeOffset>> LastRefills(List<Guid> ids) =>
@@ -196,7 +219,7 @@ public class MedicinesController(AppDbContext db, IPatientAccessService access, 
             .GroupBy(e => e.MedicineId).ToDictionary(g => g.Key, g => g.Count());
         return meds.ToDictionary(m => m.Id, m =>
         {
-            var remainingToday = Math.Max(0, DoseSchedule.Times(m).Count - doneToday.GetValueOrDefault(m.Id));
+            var remainingToday = Math.Max(0, DoseSchedule.TimesOn(m, today).Count - doneToday.GetValueOrDefault(m.Id));
             return StockPlanner.Project(m, today, remainingToday, days);
         });
     }

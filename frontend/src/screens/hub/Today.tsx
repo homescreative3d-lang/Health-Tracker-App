@@ -148,13 +148,22 @@ export function Today({
           <div
             className="progress-ring"
             role="img"
-            aria-label={`${adherence}% of actioned doses taken`}
+            aria-label={
+              decided ? `${adherence}% of actioned doses taken` : "No doses due yet today"
+            }
             style={{ "--progress": adherence } as React.CSSProperties}
           >
-            <span>
-              <b>{adherence}%</b>
-              <small>adherence</small>
-            </span>
+            {decided ? (
+              <span>
+                <b>{adherence}%</b>
+                <small>adherence</small>
+              </span>
+            ) : (
+              <span className="progress-empty">
+                <b aria-hidden="true">–</b>
+                <small>No doses due yet</small>
+              </span>
+            )}
           </div>
           <div className="progress-copy">
             <b className="progress-headline">

@@ -62,6 +62,8 @@ public static class DatabaseInitializer
                     await db.Database.ExecuteSqlRawAsync("ALTER TABLE \"Medicines\" ADD COLUMN IF NOT EXISTS \"RescheduledFromId\" uuid;");
                     await db.Database.ExecuteSqlRawAsync("ALTER TABLE \"Medicines\" ADD COLUMN IF NOT EXISTS \"PreviousTimesJson\" text;");
                     await db.Database.ExecuteSqlRawAsync("ALTER TABLE \"Medicines\" ADD COLUMN IF NOT EXISTS \"DoseAmount\" text NOT NULL DEFAULT '';");
+                    // Doses on the start date before the time the medicine was added are not scheduled.
+                    await db.Database.ExecuteSqlRawAsync("ALTER TABLE \"Medicines\" ADD COLUMN IF NOT EXISTS \"FirstDoseTime\" text;");
 
                     // Family roles, permissions and picture. Existing family creators become admins.
                     await db.Database.ExecuteSqlRawAsync("ALTER TABLE \"FamilyMembers\" ADD COLUMN IF NOT EXISTS \"Role\" text NOT NULL DEFAULT 'member';");
@@ -151,10 +153,31 @@ public static class DatabaseInitializer
                             "Succeeded" boolean NOT NULL);
                         CREATE INDEX IF NOT EXISTS "IX_AiScanLogs_UserId_At" ON "AiScanLogs" ("UserId", "At");
                         INSERT INTO "ServerSettings" ("Key", "Value", "UpdatedAt") VALUES ('ai.scanDailyLimit', '5', now()) ON CONFLICT ("Key") DO NOTHING;
+                        -- Dose reminders record each delivery here; make sure the table and its
+                        -- duplicate guard exist on databases created before it was added.
+                        CREATE TABLE IF NOT EXISTS "NotificationDeliveries" (
+                            "Id" uuid NOT NULL CONSTRAINT "PK_NotificationDeliveries" PRIMARY KEY,
+                            "UserId" uuid NOT NULL,
+                            "DoseEventId" uuid NULL,
+                            "Type" text NOT NULL,
+                            "ScheduledFor" timestamp with time zone NOT NULL,
+                            "SentAt" timestamp with time zone NULL,
+                            "Status" text NOT NULL,
+                            "Error" text NULL);
+                        DO $deliveries$
+                        BEGIN
+                            CREATE UNIQUE INDEX IF NOT EXISTS "IX_NotificationDeliveries_DoseEventId_UserId_Type_ScheduledFor"
+                                ON "NotificationDeliveries" ("DoseEventId", "UserId", "Type", "ScheduledFor");
+                        EXCEPTION WHEN unique_violation THEN
+                            RAISE NOTICE 'Existing duplicate deliveries; unique index not created.';
+                        END
+                        $deliveries$;
                         -- Future dose rows created only because someone viewed a future day: never actioned, safe to drop
                         -- (future doses are now computed on the fly). Moved doses and anything actioned are kept.
+                        -- current_date is the database's (UTC) date; +1 keeps today's rows for users ahead of
+                        -- UTC (e.g. India between midnight and 05:30), which this used to delete.
                         DELETE FROM "DoseEvents" d
-                         WHERE d."Date" > current_date
+                         WHERE d."Date" > current_date + 1
                            AND d."Status" = 'pending'
                            AND d."RescheduledFromId" IS NULL
                            AND d."ActionedByUserId" IS NULL

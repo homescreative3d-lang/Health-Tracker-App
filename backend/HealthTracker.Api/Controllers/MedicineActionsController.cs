@@ -77,7 +77,24 @@ public class MedicineActionsController(AppDbContext db, IPatientAccessService ac
             return NotFound();
         if (!await access.CanAccessPatientAsync(CurrentUserId, medicine.PatientId))
             return Forbid();
-        medicine.PauseEndDate = DateOnly.FromDateTime(DateTime.UtcNow);
+        // BUG-01: the pause end date is inclusive, so ending it "today" kept today paused (the
+        // medicine looked resumed in the toast/log but stayed paused). Resume from today instead:
+        // a pause that began today or later is removed; an older pause ends yesterday.
+        var patient = await db.Patients.FindAsync(medicine.PatientId);
+        var owner = patient is null ? null : await db.Users.FindAsync(patient.UserId);
+        var today = DoseSchedule.LocalToday(DoseSchedule.ResolveTimeZone(owner?.TimeZoneId));
+        if (!DoseSchedule.IsPaused(medicine, today) && !(medicine.PauseStartDate > today))
+            return BadRequestMessage($"{medicine.Name} isn't paused.");
+        if (medicine.PauseStartDate >= today)
+        {
+            medicine.PauseStartDate = null;
+            medicine.PauseEndDate = null;
+        }
+        else
+        {
+            medicine.PauseEndDate = today.AddDays(-1);
+        }
+
         await audit.RecordAsync(CurrentUserId, "medicine", medicine.Id, "resumed", $"{medicine.Name} resumed", medicine.PatientId, medicine.Id);
         await db.SaveChangesAsync();
         return Ok(new { medicine.Id, medicine.PauseStartDate, medicine.PauseEndDate });
@@ -137,9 +154,45 @@ public class MedicineActionsController(AppDbContext db, IPatientAccessService ac
             start = start.AddDays(1);
         if (guard >= 400)
             return BadRequestMessage("This medicine has no upcoming doses to reschedule.");
+
+        // A change that takes effect today must never leave two doses for the same day:
+        // - if a dose under the old times was already taken or skipped today, or none of the new
+        //   times is still ahead today, today stays as it was and the new times start on the next day;
+        // - otherwise today's still-open doses under the old times are replaced by the new times
+        //   (new times that have already passed today are left out).
+        var zone = DoseSchedule.ResolveTimeZone(owner?.TimeZoneId);
+        var nowLocal = DoseSchedule.LocalTimeNow(zone);
+        string? firstDoseTime = null;
+        var startsLater = false;
+        if (start == today)
+        {
+            var todays = await db.DoseEvents.Where(e => e.MedicineId == old.Id && e.Date == today).ToListAsync();
+            var recordedToday = todays.Any(e => e.Status is "taken" or "skipped");
+            var newTimeAheadToday = times.Any(t => string.CompareOrdinal(t, nowLocal) > 0);
+            if (recordedToday || !newTimeAheadToday)
+            {
+                startsLater = true;
+                start = today.AddDays(1);
+                guard = 0;
+                while (!DoseSchedule.Occurs(old, start) && guard++ < 400)
+                    start = start.AddDays(1);
+                if (guard >= 400)
+                    return BadRequestMessage("Today's dose is already recorded and this medicine has no later doses to reschedule.");
+            }
+            else
+            {
+                firstDoseTime = nowLocal;
+                // Open doses under the old times are replaced (moves to another day stay recorded).
+                db.DoseEvents.RemoveRange(todays.Where(e => e.Status is "pending" or "missed"));
+            }
+        }
+
+        var remainingDaysStart = start;
         // Finite courses keep only their remaining days.
         var durationDays = DoseSchedule.DurationInDays(old);
-        var remainingDays = old.DurationType == "ongoing" ? 0 : old.StartDate.DayNumber + durationDays - start.DayNumber;
+        var remainingDays = old.DurationType == "ongoing" ? 0 : old.StartDate.DayNumber + durationDays - remainingDaysStart.DayNumber;
+        if (old.DurationType != "ongoing" && remainingDays < 1)
+            return BadRequestMessage($"{old.Name}'s course ends today, so there are no later doses to reschedule.");
 
         var replacement = new Medicine
         {
@@ -170,26 +223,29 @@ public class MedicineActionsController(AppDbContext db, IPatientAccessService ac
             PauseStartDate = old.PauseStartDate,
             PauseEndDate = old.PauseEndDate,
             RescheduledFromId = old.Id,
-            PreviousTimesJson = JsonSerializer.Serialize(oldTimes)
+            PreviousTimesJson = JsonSerializer.Serialize(oldTimes),
+            FirstDoseTime = firstDoseTime
         };
-        old.EndedOn = effective;
+        // When the new times are pushed to a later day, the old times keep running until then.
+        old.EndedOn = startsLater ? start : effective;
         db.Medicines.Add(replacement);
         string Fmt(IEnumerable<string> ts) => string.Join(", ", ts.Select(t => TimeOnly.ParseExact(t, "HH:mm").ToString("h:mm tt")));
         await audit.RecordAsync(CurrentUserId, "medicine", replacement.Id, "schedule_changed",
-            $"{old.Name}: times changed from {Fmt(oldTimes)} to {Fmt(times)} starting {effective:ddd d MMM}",
-            old.PatientId, replacement.Id, request.Reason, new { previousMedicineId = old.Id, oldTimes, times, effectiveDate = effective.ToString("yyyy-MM-dd") });
+            $"{old.Name}: times changed from {Fmt(oldTimes)} to {Fmt(times)} starting {start:ddd d MMM}",
+            old.PatientId, replacement.Id, request.Reason, new { previousMedicineId = old.Id, oldTimes, times, effectiveDate = start.ToString("yyyy-MM-dd") });
         await db.SaveChangesAsync();
 
         await notifier.NotifyAsync(patient, "schedule_changed", "Medicine schedule changed",
-            $"{old.Name} for {patient.Name} now runs at {string.Join(", ", times.Select(t => TimeOnly.ParseExact(t, "HH:mm").ToString("h:mm tt")))} from {effective:ddd d MMM}.",
-            new { medicineId = replacement.Id, previousMedicineId = old.Id, patientId = patient.Id, patientName = patient.Name, medicineName = old.Name, effectiveDate = effective.ToString("yyyy-MM-dd"), times });
+            $"{old.Name} for {patient.Name} now runs at {string.Join(", ", times.Select(t => TimeOnly.ParseExact(t, "HH:mm").ToString("h:mm tt")))} from {start:ddd d MMM}.",
+            new { medicineId = replacement.Id, previousMedicineId = old.Id, patientId = patient.Id, patientName = patient.Name, medicineName = old.Name, effectiveDate = start.ToString("yyyy-MM-dd"), times });
 
         return Ok(new MedicineResponse(replacement.Id, patient.Id.ToString(), patient.Name, replacement.Name, replacement.Strength, replacement.Form,
             replacement.Condition, replacement.FrequencyPattern, JsonSerializer.Deserialize<List<string>>(replacement.SpecificDaysJson) ?? [],
             replacement.CycleEvery, replacement.CycleUnit, times, replacement.Liquid, replacement.WithFood, replacement.StartDate.ToString("yyyy-MM-dd"),
             replacement.DurationType, replacement.DurationValue, replacement.DurationUnit, replacement.SupplyCount, replacement.RefillThreshold,
             replacement.IsRecurring, replacement.PauseStartDate?.ToString("yyyy-MM-dd"), replacement.PauseEndDate?.ToString("yyyy-MM-dd"),
-            null, old.Id, oldTimes, replacement.DoseAmount));
+            null, old.Id, oldTimes, replacement.DoseAmount, replacement.StockQuantity, replacement.StockUnit,
+            PrescribedBy: replacement.PrescribedBy, LastRefillAt: replacement.LastRefillAt));
     }
 
     /// <summary>
@@ -214,7 +270,9 @@ public class MedicineActionsController(AppDbContext db, IPatientAccessService ac
             return NotFound();
         if (!await access.CanAccessPatientAsync(CurrentUserId, medicine.PatientId))
             return Forbid();
-        if (request.Quantity <= 0 || request.Quantity > 100000)
+        if (request.Quantity < 0)
+            return BadRequestMessage("The amount added can't be negative. Enter more than 0.");
+        if (request.Quantity == 0 || request.Quantity > 100000)
             return BadRequestMessage("Enter how much you added (more than 0).");
         var at = DateTimeOffset.UtcNow;
         if (!string.IsNullOrWhiteSpace(request.Date))
@@ -229,6 +287,7 @@ public class MedicineActionsController(AppDbContext db, IPatientAccessService ac
         medicine.StockQuantity += request.Quantity;
         medicine.LastRefillAt = at;
         StockPlanner.SyncDoses(medicine);
+        await RefillNotices.ResolveIfStockedAsync(db, medicine);
         var actor = await db.Users.Where(u => u.Id == CurrentUserId).Select(u => u.DisplayName).FirstOrDefaultAsync() ?? "Someone";
         var log = new RefillLog
         {

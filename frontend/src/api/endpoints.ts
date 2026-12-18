@@ -33,8 +33,13 @@ const withPatient = (path: string, patientId?: string) =>
 export const api = {
   // ---- Authentication ----
   /** Creates an account and returns a signed-in session. */
-  register: (b: { email: string; password: string; displayName: string; phone?: string }) =>
-    request<AuthResult>("/auth/register", send("POST", b), false),
+  register: (b: {
+    email: string;
+    password: string;
+    displayName: string;
+    phone?: string;
+    timeZoneId?: string;
+  }) => request<AuthResult>("/auth/register", send("POST", b), false),
   /** Signs in with email and password. */
   login: (b: { email: string; password: string }) =>
     request<AuthResult>("/auth/login", send("POST", b), false),

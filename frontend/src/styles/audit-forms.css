@@ -288,3 +288,46 @@
   flex-direction: column;
   align-items: stretch;
 }
+
+/* ---------- Bug report Dec 18: per-field validation (BUG-09/10/13) ---------- */
+.field-error {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin-top: 4px;
+}
+.field-error svg {
+  flex: none;
+  margin-top: 2px;
+}
+.field.has-error .input,
+.has-error > .input,
+.field .input[aria-invalid="true"] {
+  border-color: var(--danger);
+  box-shadow: 0 0 0 3px rgba(180, 64, 58, 0.12);
+}
+.has-error .time-picker-controls,
+.has-error .dose-amount-picker .chips,
+.has-error .chips {
+  border-radius: var(--radius-md, 12px);
+  outline: 2px solid rgba(180, 64, 58, 0.45);
+  outline-offset: 3px;
+}
+.field-label em {
+  font-style: normal;
+}
+.time-picker-note {
+  display: block;
+  margin-top: 4px;
+}
+
+/* BUG-12: doses after the projected run-out date */
+.dose-hint.dose-stock-warning {
+  color: var(--danger);
+  font-weight: 600;
+}
+/* BUG-14: neutral adherence before anything is due */
+.progress-ring .progress-empty small {
+  max-width: 84px;
+  text-align: center;
+}

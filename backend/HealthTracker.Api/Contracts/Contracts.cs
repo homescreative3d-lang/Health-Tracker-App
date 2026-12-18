@@ -1,6 +1,6 @@
 namespace HealthTracker.Api.Contracts;
 /// <summary>Registration payload.</summary>
-public record RegisterRequest(string Email, string Password, string DisplayName, string? Phone = null);
+public record RegisterRequest(string Email, string Password, string DisplayName, string? Phone = null, string? TimeZoneId = null);
 /// <summary>Sign-in credentials.</summary>
 public record LoginRequest(string Email, string Password);
 /// <summary>Signed-in session: the user and a JWT bearer token (8 hours).</summary>

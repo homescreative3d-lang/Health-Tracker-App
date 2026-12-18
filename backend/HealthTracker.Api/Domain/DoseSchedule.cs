@@ -20,6 +20,12 @@ public static class DoseSchedule
     public const int ActionWindowMinutes = 60;
 
     /// <summary>
+    /// Minutes before the scheduled time from which a dose may already be taken or skipped
+    /// (configurable with <c>Doses:EarlyActionMinutes</c>; the actual time is stored with the dose).
+    /// </summary>
+    public static int EarlyActionMinutes { get; set; } = 30;
+
+    /// <summary>
     /// Decides whether a medicine has doses on a date, honoring start date, pause range,
     /// one-off medicines, finite durations and the frequency pattern.
     /// </summary>
@@ -77,6 +83,25 @@ public static class DoseSchedule
     /// <param name="medicine">The medicine.</param>
     public static IReadOnlyList<string> Times(Medicine medicine) =>
         (JsonSerializer.Deserialize<List<string>>(medicine.TimesJson) ?? []).Distinct().ToList();
+
+    /// <summary>
+    /// Dose times scheduled on a specific date: all times, except on the start date of a medicine
+    /// added (or rescheduled) part-way through that day, where times that had already passed are left out.
+    /// </summary>
+    /// <param name="medicine">The medicine.</param>
+    /// <param name="date">The calendar date in the owner's time zone.</param>
+    public static IReadOnlyList<string> TimesOn(Medicine medicine, DateOnly date)
+    {
+        var times = Times(medicine);
+        if (date != medicine.StartDate || string.IsNullOrEmpty(medicine.FirstDoseTime))
+            return times;
+        return times.Where(t => string.CompareOrdinal(t, medicine.FirstDoseTime) > 0).ToList();
+    }
+
+    /// <summary>The owner's current local time as <c>HH:mm</c>.</summary>
+    /// <param name="zone">Owner's time zone.</param>
+    public static string LocalTimeNow(TimeZoneInfo zone) =>
+        TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow, zone).ToString("HH:mm");
 
     /// <summary>
     /// Converts a dose's local date and time to an absolute instant in the given time zone.

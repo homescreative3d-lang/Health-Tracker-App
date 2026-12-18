@@ -1,10 +1,10 @@
-import { useState } from "react";
-import { Check, ChevronLeft, ChevronRight, Sparkles } from "lucide-react";
+import { useEffect, useState, type KeyboardEvent } from "react";
+import { Check, ChevronLeft, ChevronRight, Info, Sparkles } from "lucide-react";
 import type { Medicine, MedicineInput } from "../../api";
-import { DAY_PARTS, addDays, fmtTime, part, scheduledAt, today } from "../../lib/dates";
+import { DAY_PARTS, fmtTime, longDate, part, scheduledAt, today } from "../../lib/dates";
 import { conditions, days, forms, frequencyLabel, liquids } from "../../constants/options";
 import { Field } from "../../components/Field";
-import { InlineError } from "../../components/InlineError";
+import { FieldError, focusFirstInvalid } from "../../components/FieldError";
 import { Modal } from "../../components/Modal";
 import { TimePicker } from "../../components/TimePicker";
 import { DoseAmountPicker } from "../../components/DoseAmountPicker";
@@ -26,6 +26,31 @@ type MedicineWizardProps = {
 };
 
 const STEPS = ["Details", "Schedule", "Supply"] as const;
+
+/** Number fields here never take a sign or exponent ("-5", "1e3"): counts are 0 or more. */
+const noSign = (e: KeyboardEvent<HTMLInputElement>) => {
+  if (["-", "+", "e", "E"].includes(e.key)) e.preventDefault();
+};
+
+/** Validation messages by field. */
+type Errors = Partial<
+  Record<
+    | "name"
+    | "strength"
+    | "condition"
+    | "conditionOther"
+    | "doseAmount"
+    | "times"
+    | "specificDays"
+    | "cycleEvery"
+    | "startDate"
+    | "stock"
+    | "durationValue"
+    | "untilDate"
+    | "refillThreshold",
+    string
+  >
+>;
 
 /**
  * Live preview of which pill-organizer compartments the chosen dose times fall into,
@@ -66,7 +91,8 @@ export function MedicineWizard({
   const { id: _id, ...start } = initial as Medicine;
   const [m, setM] = useState<MedicineInput>({ ...(start as MedicineInput) });
   const [step, setStep] = useState(0);
-  const [error, setError] = useState("");
+  // Field → message for the problems found on the last Continue/Save (cleared as fields are fixed).
+  const [errors, setErrors] = useState<Errors>({});
   const [saving, setSaving] = useState(false);
 
   /** Updates one field of the draft. */
@@ -77,69 +103,112 @@ export function MedicineWizard({
   const [conditionChoice, setConditionChoice] = useState(
     !m.condition ? "" : conditions.includes(m.condition) ? m.condition : "Other",
   );
-  // A new medicine starting today can't have a dose time that has already passed.
+  // A new medicine starting today simply skips dose times that have already passed today
+  // (the server does the same); they're listed in an info note, not treated as an error.
   const pastTimes =
     !isEdit && m.startDate === today()
       ? m.times.filter((t) => scheduledAt(m.startDate, t).getTime() <= Date.now())
       : [];
+  const laterToday = m.times.filter((t) => !pastTimes.includes(t));
 
   // Stock is entered in units (tablets, ml…), matching how medicines are bought.
   const { perDose, unit } = parseDose(m.doseAmount, m.form);
-  const [stockQty, setStockQty] = useState<number>(
-    (initial as Medicine).stockQuantity ?? (isEdit ? m.supplyCount * perDose : 0),
+  const [stockQty, setStockQty] = useState<number | "">(
+    (initial as Medicine).stockQuantity ?? (isEdit ? m.supplyCount * perDose : ""),
   );
+  const stock = stockQty === "" ? 0 : stockQty;
   // How long to give it: ongoing, for N days, or until a date.
   const [giveMode, setGiveMode] = useState<"ongoing" | "days" | "until">(
     m.durationType === "ongoing" ? "ongoing" : "days",
   );
   const [untilDate, setUntilDate] = useState("");
 
-  /** Returns the first validation problem for the current step (and earlier steps), or "". */
-  const validate = (): string => {
-    if (!m.name.trim()) return "Enter the medicine name.";
-    if (m.name.trim().length > 100) return "Medicine name must be 100 characters or fewer.";
-    if (!m.strength.trim()) return "Enter the strength, e.g. 500 mg.";
-    if (!conditionChoice) return "Choose what this medicine is for.";
-    if (conditionChoice === "Other" && !m.condition.trim())
-      return "Type the condition this medicine is for.";
-    if (!(m.doseAmount || "").trim()) return "Choose how much to take per dose.";
-    if (step >= 1) {
-      if (!m.times.length) return "Add at least one dose time.";
+  /** Every problem on one step, keyed by field (all at once, not one per click). */
+  const problemsOn = (s: number): Errors => {
+    const e: Errors = {};
+    if (s === 0) {
+      if (!m.name.trim()) e.name = "Enter the medicine name, for example Metformin.";
+      else if (m.name.trim().length > 100)
+        e.name = "Keep the medicine name to 100 characters or fewer.";
+      if (!m.strength.trim()) e.strength = "Enter the strength, for example 500 mg or 5 ml.";
+      if (!conditionChoice)
+        e.condition =
+          'Choose the condition this medicine treats. Pick "Other" if it isn\'t listed.';
+      else if (conditionChoice === "Other" && !m.condition.trim())
+        e.conditionOther = "Type the condition this medicine is for.";
+      if (!(m.doseAmount || "").trim())
+        e.doseAmount = "Choose how much to take each time, for example 1 tablet.";
+    }
+    if (s === 1) {
+      if (!m.times.length)
+        e.times = "Add at least one dose time. Pick the hour, minute and AM/PM, then tap Add time.";
       if (m.frequencyPattern === "specificDays" && !m.specificDays.length)
-        return "Choose at least one day.";
+        e.specificDays = "Choose at least one day of the week.";
       if (
         m.frequencyPattern === "recurringCycle" &&
         (!Number.isInteger(m.cycleEvery) || m.cycleEvery < 1)
       )
-        return "Repeat interval must be a whole number of at least 1.";
-      if (!m.startDate) return "Choose a start date.";
-      if (pastTimes.length)
-        return `${pastTimes.map(fmtTime).join(", ")} ${pastTimes.length === 1 ? "has" : "have"} already passed today. Choose a later time or start from tomorrow.`;
+        e.cycleEvery = "Repeat every must be a whole number, 1 or more.";
+      if (!m.startDate) e.startDate = "Choose a start date.";
+      else if (!isEdit && m.startDate < today())
+        e.startDate = "The start date can't be in the past. Pick today or a later date.";
     }
-    if (step >= 2) {
-      if (!(stockQty > 0)) return `Enter how many ${unit}s you have.`;
+    if (s === 2) {
+      if (stockQty === "")
+        e.stock = `Enter how many ${unit}s you have now. Enter 0 if you have none.`;
+      else if (stock < 0) e.stock = `The number of ${unit}s can't be negative. Enter 0 or more.`;
       if (giveMode === "days" && (!Number.isInteger(m.durationValue) || m.durationValue < 1))
-        return "Enter for how many days to give it.";
+        e.durationValue = "Enter how many days to give this medicine, 1 or more.";
       if (giveMode === "until" && (!untilDate || untilDate < m.startDate))
-        return "Choose an end date on or after the start date.";
-      if (m.isRecurring && (!Number.isInteger(m.refillThreshold) || m.refillThreshold < 0))
-        return "Refill reminder can't be negative.";
+        e.untilDate = `The end date must be on or after the start date (${longDate(m.startDate)}).`;
+      if (m.isRecurring && (!Number.isInteger(m.refillThreshold) || m.refillThreshold < 1))
+        e.refillThreshold =
+          "Enter how many doses left should trigger the refill reminder, 1 or more.";
     }
-    return "";
+    return e;
+  };
+
+  // Once a step has been checked, each message disappears as soon as its field is fixed
+  // (new problems only appear on the next Continue/Save).
+  useEffect(() => {
+    setErrors((prev) => {
+      const keys = Object.keys(prev) as (keyof Errors)[];
+      if (!keys.length) return prev;
+      const now = problemsOn(step);
+      const next: Errors = {};
+      for (const k of keys) if (now[k]) next[k] = now[k];
+      return keys.length === Object.keys(next).length && keys.every((k) => next[k] === prev[k])
+        ? prev
+        : next;
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [m, stockQty, giveMode, untilDate, conditionChoice, step]);
+
+  /** Shows the problems and brings the first one into view (focused). */
+  const report = (e: Errors) => {
+    setErrors(e);
+    requestAnimationFrame(() => focusFirstInvalid(document.querySelector(".medicine-modal")));
   };
 
   /** Moves to the next step when the current one is valid. */
   const next = () => {
-    const e = validate();
-    setError(e);
-    if (!e) setStep(step + 1);
+    const e = problemsOn(step);
+    if (Object.keys(e).length) return report(e);
+    setErrors({});
+    setStep(step + 1);
   };
 
   /** Validates everything and saves. */
   const save = async () => {
-    const e = validate();
-    setError(e);
-    if (e) return;
+    // Re-check every step; jump back to the first one with a problem.
+    for (let i = 0; i < STEPS.length; i++) {
+      const e = problemsOn(i);
+      if (Object.keys(e).length) {
+        setStep(i);
+        return report(e);
+      }
+    }
+    setErrors({});
     setSaving(true);
     try {
       await onSave({
@@ -147,8 +216,8 @@ export function MedicineWizard({
         name: m.name.trim(),
         strength: m.strength.trim(),
         refillThreshold: m.isRecurring ? m.refillThreshold : 0,
-        stockQuantity: stockQty,
-        supplyCount: Math.max(1, Math.floor(stockQty / perDose)),
+        stockQuantity: stock,
+        supplyCount: Math.floor(stock / perDose),
         ...(giveMode === "ongoing"
           ? { durationType: "ongoing" }
           : giveMode === "days"
@@ -182,7 +251,7 @@ export function MedicineWizard({
             <button
               className="btn soft"
               onClick={() => {
-                setError("");
+                setErrors({});
                 setStep(step - 1);
               }}
             >
@@ -228,7 +297,7 @@ export function MedicineWizard({
       )}
       {step === 0 && (
         <div className="form-grid step-panel" key="s0">
-          <Field label="Medicine name">
+          <Field label="Medicine name" required error={errors.name}>
             <input
               className="input"
               value={m.name}
@@ -236,7 +305,7 @@ export function MedicineWizard({
               placeholder="e.g. Metformin"
             />
           </Field>
-          <Field label="Strength">
+          <Field label="Strength" required error={errors.strength}>
             <input
               className="input"
               value={m.strength}
@@ -251,7 +320,7 @@ export function MedicineWizard({
               ))}
             </select>
           </Field>
-          <Field label="Used for">
+          <Field label="Used for" required error={errors.condition}>
             <select
               className="input"
               value={conditionChoice}
@@ -267,7 +336,7 @@ export function MedicineWizard({
             </select>
           </Field>
           {conditionChoice === "Other" && (
-            <Field label="Which condition?" full>
+            <Field label="Which condition?" full required error={errors.conditionOther}>
               <input
                 className="input"
                 value={m.condition}
@@ -278,7 +347,7 @@ export function MedicineWizard({
               />
             </Field>
           )}
-          <div className="field full-field">
+          <div className={errors.doseAmount ? "field full-field has-error" : "field full-field"}>
             <span className="field-label">
               How much per dose <em>required</em>
             </span>
@@ -287,6 +356,7 @@ export function MedicineWizard({
               value={m.doseAmount || ""}
               onChange={(v) => set("doseAmount", v)}
             />
+            {errors.doseAmount && <FieldError>{errors.doseAmount}</FieldError>}
           </div>
         </div>
       )}
@@ -305,7 +375,7 @@ export function MedicineWizard({
               <option value="recurringCycle">Every few days/weeks</option>
             </select>
           </Field>
-          <Field label="Start date">
+          <Field label="Start date" required error={errors.startDate}>
             <input
               className="input"
               type="date"
@@ -315,8 +385,12 @@ export function MedicineWizard({
             />
           </Field>
           {m.frequencyPattern === "specificDays" && (
-            <fieldset className="field full-field">
-              <legend className="field-label">Days</legend>
+            <fieldset
+              className={errors.specificDays ? "field full-field has-error" : "field full-field"}
+            >
+              <legend className="field-label">
+                Days <em>required</em>
+              </legend>
               <div className="chips">
                 {days.map((x) => (
                   <button
@@ -337,16 +411,19 @@ export function MedicineWizard({
                   </button>
                 ))}
               </div>
+              {errors.specificDays && <FieldError>{errors.specificDays}</FieldError>}
             </fieldset>
           )}
           {m.frequencyPattern === "recurringCycle" && (
             <>
-              <Field label="Repeat every">
+              <Field label="Repeat every" required error={errors.cycleEvery}>
                 <input
                   className="input"
                   type="number"
                   inputMode="numeric"
                   min={1}
+                  step={1}
+                  onKeyDown={noSign}
                   value={m.cycleEvery}
                   onChange={(e) => set("cycleEvery", Number(e.target.value))}
                 />
@@ -364,14 +441,29 @@ export function MedicineWizard({
               </Field>
             </>
           )}
-          <div className="field full-field">
-            <span className="field-label">Dose times</span>
+          <div className={errors.times ? "field full-field has-error" : "field full-field"}>
+            <span className="field-label">
+              Dose times <em>required</em>
+            </span>
             <TimePicker
               times={m.times}
               onChange={(times) => set("times", times)}
               highlight={!m.times.length}
             />
+            {errors.times && <FieldError>{errors.times}</FieldError>}
           </div>
+          {pastTimes.length > 0 && (
+            <div className="notice info full-field" role="status">
+              <Info size={18} aria-hidden="true" />
+              <p>
+                Today's {pastTimes.map(fmtTime).join(", ")} dose
+                {pastTimes.length === 1 ? " has" : "s have"} passed, so{" "}
+                {laterToday.length
+                  ? `the first dose will be ${laterToday[0] >= "17:00" ? "tonight" : "today"} at ${fmtTime(laterToday[0])}.`
+                  : `the first dose will be tomorrow at ${fmtTime(m.times[0])}.`}
+              </p>
+            </div>
+          )}
           <CompartmentPreview times={m.times} />
           <label className="check-row full-field">
             <input
@@ -394,20 +486,25 @@ export function MedicineWizard({
             />
             Ongoing medicine (repeats on the schedule)
           </label>
-          <Field label={`How many ${unit}s do you have?`}>
+          <Field label={`How many ${unit}s do you have?`} required error={errors.stock}>
             <input
               className="input"
               type="number"
               inputMode="decimal"
               min={0}
               step="any"
-              value={stockQty || ""}
-              onChange={(e) => setStockQty(Number(e.target.value))}
+              onKeyDown={noSign}
+              value={stockQty}
+              onChange={(e) => setStockQty(e.target.value === "" ? "" : Number(e.target.value))}
             />
-            <small className="field-hint">
-              ≈ {Math.floor((stockQty || 0) / perDose)} doses of {m.doseAmount || `1 ${unit}`}
-              {isEdit ? ". Changing this is recorded as a stock correction." : ""}
-            </small>
+            {!errors.stock && (
+              <small className="field-hint">
+                {stockQty === 0
+                  ? `You have no ${unit}s left. Add stock now, or you'll get a refill reminder straight away.`
+                  : `≈ ${Math.max(0, Math.floor(stock / perDose))} doses of ${m.doseAmount || `1 ${unit}`}`}
+                {isEdit ? ". Changing this is recorded as a stock correction." : ""}
+              </small>
+            )}
           </Field>
           <Field label="Prescribed by" hint="optional">
             <input
@@ -417,7 +514,13 @@ export function MedicineWizard({
               placeholder="e.g. Dr. Rao"
             />
           </Field>
-          <fieldset className="field full-field">
+          <fieldset
+            className={
+              errors.durationValue || errors.untilDate
+                ? "field full-field has-error"
+                : "field full-field"
+            }
+          >
             <legend className="field-label">Give it until</legend>
             <div className="chips">
               {(
@@ -444,30 +547,37 @@ export function MedicineWizard({
                 type="number"
                 inputMode="numeric"
                 min={1}
+                step={1}
+                onKeyDown={noSign}
                 aria-label="Number of days"
+                aria-invalid={!!errors.durationValue}
                 value={m.durationValue || ""}
                 onChange={(e) => set("durationValue", Number(e.target.value))}
               />
             )}
+            {errors.durationValue && <FieldError>{errors.durationValue}</FieldError>}
             {giveMode === "until" && (
               <input
                 className="input"
                 type="date"
                 min={m.startDate}
                 aria-label="Last day"
+                aria-invalid={!!errors.untilDate}
                 value={untilDate}
                 onChange={(e) => setUntilDate(e.target.value)}
               />
             )}
+            {errors.untilDate && <FieldError>{errors.untilDate}</FieldError>}
           </fieldset>
-          <Field label="Remind me to refill at (doses left)">
+          <Field label="Remind me to refill at (doses left)" error={errors.refillThreshold}>
             <input
               className="input"
               disabled={!m.isRecurring}
               type="number"
               inputMode="numeric"
-              min={0}
+              min={1}
               step={1}
+              onKeyDown={noSign}
               value={m.isRecurring ? m.refillThreshold : 0}
               onChange={(e) => set("refillThreshold", Number(e.target.value))}
             />
@@ -493,19 +603,6 @@ export function MedicineWizard({
             </span>
           </div>
         </div>
-      )}
-      {error && <InlineError>{error}</InlineError>}
-      {error && pastTimes.length > 0 && step === 1 && (
-        <button
-          type="button"
-          className="btn soft"
-          onClick={() => {
-            set("startDate", addDays(today(), 1));
-            setError("");
-          }}
-        >
-          Start from tomorrow instead
-        </button>
       )}
     </Modal>
   );

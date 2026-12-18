@@ -5,6 +5,7 @@ import { api, type AuthResult } from "../../api";
 import { Field } from "../../components/Field";
 import { InlineError } from "../../components/InlineError";
 import { PhoneInput, phoneValid } from "../../components/PhoneInput";
+import { deviceTimeZone } from "../../constants/options";
 
 /**
  * Sign-in / sign-up screen with client-side validation matching the API rules.
@@ -47,6 +48,7 @@ export function LoginScreen({
         mode === "signin"
           ? await api.login({ email: em, password })
           : await api.register({
+              timeZoneId: deviceTimeZone(),
               email: em,
               password,
               displayName: name.trim(),
