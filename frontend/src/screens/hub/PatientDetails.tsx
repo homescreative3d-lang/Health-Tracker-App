@@ -29,6 +29,7 @@ import { ConditionPicker } from "../../components/ConditionPicker";
 import { Field } from "../../components/Field";
 import { ImagePickerButtons } from "../../components/ImagePickerButtons";
 import { InlineError } from "../../components/InlineError";
+import { focusFirstInvalid } from "../../components/FieldError";
 import { MedicineFormIcon } from "../../components/MedicineFormIcon";
 import { PageHeader } from "../../components/PageHeader";
 import { Row } from "../../components/DetailRow";
@@ -76,6 +77,10 @@ export function PatientDetails({
       attachments: patient.attachments || [],
     }),
     [error, setError] = useState(""),
+    // Field → message from the last Save; each clears as soon as its field changes (UI-03).
+    [fieldErrors, setFieldErrors] = useState<
+      Partial<Record<"name" | "dob" | "mobile" | "email", string>>
+    >({}),
     [busy, setBusy] = useState(false);
   useEffect(() => {
     setDraft({
@@ -94,7 +99,10 @@ export function PatientDetails({
   const [previewIndex, setPreviewIndex] = useState<number | null>(null);
 
   /** Updates one draft field. */
-  const set = (key: keyof Patient, value: any) => setDraft((v) => ({ ...v, [key]: value }));
+  const set = (key: keyof Patient, value: any) => {
+    setDraft((v) => ({ ...v, [key]: value }));
+    setFieldErrors((f) => (key in f ? { ...f, [key]: undefined } : f));
+  };
   /**
    * Validates and adds picked attachments to the draft (they upload when the patient is saved).
    * @param files - Files from the attachment input.
@@ -116,20 +124,20 @@ export function PatientDetails({
   /** Validates the draft and saves it through the controller. */
   const submit = async () => {
     setError("");
-    if (!draft.name.trim() || draft.name.trim().length < 2) {
-      setError("Enter a valid patient name.");
-      return;
-    }
-    if (draft.dob && draft.dob > today()) {
-      setError("Date of birth cannot be in the future.");
-      return;
-    }
-    if (!phoneValid(draft.mobile || "")) {
-      setError("Enter the mobile number with a valid country code.");
-      return;
-    }
-    if (draft.email && !/^[^@\s]+@[^@\s]+\.[^@\s]{2,}$/.test(draft.email.trim())) {
-      setError("Enter a valid email for the patient, or leave it empty.");
+    // Check every field at once and show each message under its field.
+    const problems: typeof fieldErrors = {};
+    if (!draft.name?.trim() || draft.name.trim().length < 2)
+      problems.name = "Enter the patient's name, for example Kamala Sharma.";
+    if (draft.dob && draft.dob > today())
+      problems.dob = "The date of birth can't be in the future.";
+    if (!phoneValid(draft.mobile || ""))
+      problems.mobile = "Enter the mobile number with its country code, or leave it empty.";
+    if (draft.email && !/^[^@\s]+@[^@\s]+\.[^@\s]{2,}$/.test(draft.email.trim()))
+      problems.email =
+        "Enter a full email address, for example name@example.com, or leave it empty.";
+    setFieldErrors(problems);
+    if (Object.values(problems).some(Boolean)) {
+      requestAnimationFrame(() => focusFirstInvalid(document.querySelector(".patient-edit-grid")));
       return;
     }
     setBusy(true);
@@ -341,7 +349,7 @@ export function PatientDetails({
               </div>
               {editing ? (
                 <div className="patient-edit-grid">
-                  <Field label="Full name">
+                  <Field label="Full name" required error={fieldErrors.name}>
                     <input
                       className="input"
                       value={draft.name || ""}
@@ -349,7 +357,7 @@ export function PatientDetails({
                       onChange={(e) => set("name", e.target.value)}
                     />
                   </Field>
-                  <Field label="Date of birth">
+                  <Field label="Date of birth" error={fieldErrors.dob}>
                     <input
                       className="input"
                       type="date"
@@ -363,7 +371,7 @@ export function PatientDetails({
                     value={draft.mobile || ""}
                     onChange={(v) => set("mobile", v)}
                   />
-                  <Field label="Patient's email" hint="optional">
+                  <Field label="Patient's email" hint="optional" error={fieldErrors.email}>
                     <input
                       className="input"
                       type="email"
@@ -747,6 +755,7 @@ export function PatientDetails({
                     });
                     setEditing(false);
                     setError("");
+                    setFieldErrors({});
                   }}
                 >
                   Cancel

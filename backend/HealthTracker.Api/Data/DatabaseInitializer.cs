@@ -22,6 +22,7 @@ public static class DatabaseInitializer
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         await EnsureSchemaAsync(db);
         await BackfillStockAsync(db);
+        await ScheduleVersionMigration.RunAsync(db, scope.ServiceProvider.GetService<ILoggerFactory>()?.CreateLogger("ScheduleVersionMigration"));
         await MigrateNotificationRuntimeConfigAsync(db);
         if (db.Database.IsNpgsql())
             await db.Database.ExecuteSqlRawAsync("""ALTER TABLE "Users" ADD COLUMN IF NOT EXISTS "AlertMode" text NOT NULL DEFAULT 'notification';""");
@@ -66,6 +67,12 @@ public static class DatabaseInitializer
                     await db.Database.ExecuteSqlRawAsync("ALTER TABLE \"Medicines\" ADD COLUMN IF NOT EXISTS \"DoseAmount\" text NOT NULL DEFAULT '';");
                     // Doses on the start date before the time the medicine was added are not scheduled.
                     await db.Database.ExecuteSqlRawAsync("ALTER TABLE \"Medicines\" ADD COLUMN IF NOT EXISTS \"FirstDoseTime\" text;");
+                    // Versioned schedules: the current schedule's first day and the earlier versions.
+                    await db.Database.ExecuteSqlRawAsync("ALTER TABLE \"Medicines\" ADD COLUMN IF NOT EXISTS \"ScheduleValidFrom\" date;");
+                    // Alerts resolved by the event that clears them.
+                    await db.Database.ExecuteSqlRawAsync("ALTER TABLE \"Notifications\" ADD COLUMN IF NOT EXISTS \"ResolvedAt\" timestamp with time zone;");
+                    await db.Database.ExecuteSqlRawAsync("ALTER TABLE \"Notifications\" ADD COLUMN IF NOT EXISTS \"ResolvedReason\" text;");
+                    await db.Database.ExecuteSqlRawAsync("ALTER TABLE \"Medicines\" ADD COLUMN IF NOT EXISTS \"ScheduleHistoryJson\" text NOT NULL DEFAULT '[]';");
 
                     // Family roles, permissions and picture. Existing family creators become admins.
                     await db.Database.ExecuteSqlRawAsync("ALTER TABLE \"FamilyMembers\" ADD COLUMN IF NOT EXISTS \"Role\" text NOT NULL DEFAULT 'member';");

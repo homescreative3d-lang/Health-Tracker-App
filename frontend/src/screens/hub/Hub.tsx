@@ -20,6 +20,7 @@ import { AccountDetails } from "./AccountDetails";
 import { PatientDetails } from "./PatientDetails";
 import { FamilyManagement } from "./FamilyManagement";
 import { NotificationSettings } from "../notifications/NotificationSettings";
+import { ReminderReachBanner } from "../../components/ReminderReachBanner";
 import { NotificationInbox } from "../notifications/NotificationInbox";
 
 /** Views that act on a single patient and therefore show the patient switcher. */
@@ -97,6 +98,13 @@ export function Hub() {
           )}
           <ErrorBoundary key={`eb:${tab}:${patient.id}`}>
             <div className="view" key={`${tab}:${patient.id}`}>
+              {tab === "today" && (
+                <ReminderReachBanner
+                  patientId={patient.id}
+                  patientName={patient.name || "this patient"}
+                  onSetup={() => setTab("notifications")}
+                />
+              )}
               {tab === "today" && (
                 <Today
                   patient={patient}

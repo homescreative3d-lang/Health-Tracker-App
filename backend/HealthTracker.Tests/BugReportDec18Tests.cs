@@ -133,7 +133,7 @@ public class BugReportDec18Tests
         await w.Doses.Take(w.User.Id, due.Id);
         var newTime = At(20);
         var result = Assert.IsType<OkObjectResult>(await w.Actions.Reschedule(m.Id, new RescheduleMedicineRequest(Today.ToString("yyyy-MM-dd"), [newTime], "Later tonight")));
-        Assert.Equal(Today.AddDays(1).ToString("yyyy-MM-dd"), ((MedicineResponse)result.Value!).StartDate);
+        Assert.Equal(Today.AddDays(1).ToString("yyyy-MM-dd"), ((MedicineResponse)result.Value!).ScheduleValidFrom);
         var today = await w.Doses.Get(w.User.Id, Today, w.Patient.Id);
         Assert.Single(today);
         Assert.Equal("taken", today[0].Status);
@@ -189,7 +189,7 @@ public class BugReportDec18Tests
         w.Db.Add(new AppNotification { UserId = w.User.Id, Type = "refill_low", Title = "Refill reminder", DataJson = $"{{\"medicineId\":\"{m.Id}\"}}" });
         w.Db.SaveChanges();
         Assert.IsType<OkObjectResult>(await w.Actions.Refill(m.Id, new RefillRequest(10)));
-        Assert.Empty(w.Db.Notifications.Where(n => n.Type == "refill_low").ToList());
+        var resolved = Assert.Single(w.Db.Notifications.Where(n => n.Type == "refill_low").ToList()); Assert.NotNull(resolved.ResolvedAt); Assert.True(resolved.IsRead);
     }
 
     [Fact]
@@ -207,7 +207,7 @@ public class BugReportDec18Tests
         w.Db.Add(new AppNotification { UserId = w.User.Id, Type = "refill_low", Title = "Refill reminder", DataJson = $"{{\"medicineId\":\"{m.Id}\"}}" });
         w.Db.SaveChanges();
         await w.Doses.Undo(w.User.Id, due.Id); // back to 8
-        Assert.Empty(w.Db.Notifications.Where(n => n.Type == "refill_low").ToList());
+        var resolved = Assert.Single(w.Db.Notifications.Where(n => n.Type == "refill_low").ToList()); Assert.NotNull(resolved.ResolvedAt); Assert.True(resolved.IsRead);
     }
 }
 

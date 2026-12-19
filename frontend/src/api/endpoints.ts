@@ -242,6 +242,14 @@ export const api = {
   readNotification: (id: string) => request<unknown>(`/notifications/${id}/read`, send("POST")),
   /** Marks every notification read. */
   readAllNotifications: () => request<{ updated: number }>("/notifications/read-all", send("POST")),
+  /** How many devices this patient's reminders reach (owner, family, linked patient). */
+  getReminderReach: (patientId: string) =>
+    request<{
+      pushConfigured: boolean;
+      devices: number;
+      myDevices: number;
+      people: { userId: string; name: string; devices: number }[];
+    }>(`/notifications/reach/${patientId}`),
   /** Returns reminder timing settings and the VAPID public key. */
   getNotificationSettings: () => request<NotificationSettingsData>("/notifications/settings"),
   /** Saves reminder timing settings. */

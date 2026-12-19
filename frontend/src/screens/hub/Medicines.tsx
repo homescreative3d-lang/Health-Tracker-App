@@ -17,9 +17,9 @@ import { formatQty, parseDose } from "../../lib/doseQuantity";
 import { useCare } from "../../hooks/CareAppContext";
 import { PauseDialog } from "../modals/PauseDialog";
 import type { Medicine } from "../../api";
-import { dateLabel, fmtTime } from "../../lib/dates";
+import { addDays, dateLabel, fmtTime, longDate, today } from "../../lib/dates";
 import { plural } from "../../lib/text";
-import { frequencyLabel, isPausedOn } from "../../constants/options";
+import { frequencyLabel, isPausedOn, scheduleOn } from "../../constants/options";
 import { MedicineArt } from "../../components/art/MedicineArt";
 import { EmptyArt } from "../../components/art/EmptyArt";
 import { PageHeader } from "../../components/PageHeader";
@@ -173,13 +173,19 @@ export function Medicines({
         <div className="medicine-grid">
           {meds.map((m) => {
             const paused = isPausedOn(m);
+            // One card per medicine; a reschedule adds a schedule version instead of a copy.
+            const versions = m.scheduleHistory ?? [];
+            const changed = versions.length > 1 || !!m.rescheduledFromId;
+            const nowTimes = scheduleOn(m).times;
+            const upcoming =
+              m.scheduleValidFrom && m.scheduleValidFrom > today() ? m.scheduleValidFrom : null;
             return (
               <article
                 className={[
                   "card",
                   "med-card",
                   paused ? "is-paused" : "",
-                  m.rescheduledFromId ? "is-rescheduled" : "",
+                  changed ? "is-rescheduled" : "",
                   highlightId === m.id ? "is-new" : "",
                 ].join(" ")}
                 key={m.id}
@@ -195,7 +201,7 @@ export function Medicines({
                     {m.doseAmount && <span className="dose-amount">Take {m.doseAmount}</span>}
                   </div>
                 </div>
-                {m.rescheduledFromId && (
+                {changed && (
                   <div className="resched-note">
                     <span className="resched-badge">
                       <CalendarClock size={12} aria-hidden="true" />
@@ -211,11 +217,34 @@ export function Medicines({
                       </button>
                     )}
                     <small>
-                      Since {dateLabel(m.startDate)}
-                      {m.previousTimes?.length
-                        ? ` · was ${m.previousTimes.map(fmtTime).join(", ")}`
-                        : ""}
+                      {upcoming
+                        ? `New time ${m.times.map(fmtTime).join(", ")} from ${longDate(upcoming)}`
+                        : `Since ${dateLabel(m.scheduleValidFrom || m.startDate)}${
+                            m.previousTimes?.length
+                              ? ` · was ${m.previousTimes.map(fmtTime).join(", ")}`
+                              : ""
+                          }`}
                     </small>
+                    {versions.length > 1 && (
+                      <details className="schedule-history">
+                        <summary>Schedule history ({versions.length} versions)</summary>
+                        <ol>
+                          {[...versions].reverse().map((v) => (
+                            <li key={v.validFrom}>
+                              <b>{v.times.map(fmtTime).join(", ")}</b>{" "}
+                              <span className="muted">
+                                {v.validTo
+                                  ? `${longDate(v.validFrom)} – ${longDate(addDays(v.validTo, -1))}`
+                                  : `from ${longDate(v.validFrom)}`}
+                              </span>
+                              {v.changeReason && (
+                                <small className="muted"> · changed: {v.changeReason}</small>
+                              )}
+                            </li>
+                          ))}
+                        </ol>
+                      </details>
+                    )}
                   </div>
                 )}
                 <div className="med-meta">
@@ -226,7 +255,10 @@ export function Medicines({
                     </span>
                   )}
                   <span>{frequencyLabel(m)}</span>
-                  <span>{m.times.map(fmtTime).join(", ")}</span>
+                  <span>
+                    {nowTimes.map(fmtTime).join(", ")}
+                    {upcoming ? ` (today)` : ""}
+                  </span>
                   {m.withFood && <span>With food</span>}
                 </div>
                 <StockGauge m={m} />

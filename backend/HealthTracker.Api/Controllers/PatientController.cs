@@ -66,6 +66,8 @@ public class PatientController(AppDbContext db, INeonObjectStorage storage, IPat
         var p = Build(r, U);
         p.Mobile = Domain.PhoneNumber.Normalize(r.Mobile);
         p.Email = NormalizeEmail(r.Email);
+        // The photo is optional: only upload when a new image was actually chosen.
+        if (IsDataImage(r.ProfileImageUrl))
             p.ProfileImageUrl = await storage.PutDataUrlAsync("patient", $"{p.Id}/{Guid.NewGuid():N}", r.ProfileImageUrl);
         if (IsDataImage(r.DoctorPhotoUrl))
             p.DoctorPhotoUrl = await storage.PutDataUrlAsync("patient", $"{p.Id}/doctor-{Guid.NewGuid():N}", r.DoctorPhotoUrl);

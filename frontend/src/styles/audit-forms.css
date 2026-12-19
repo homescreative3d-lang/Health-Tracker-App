@@ -331,3 +331,20 @@
   max-width: 84px;
   text-align: center;
 }
+
+/* UI-11: one medicine card with its schedule versions */
+.schedule-history {
+  margin-top: 6px;
+  font-size: 0.85rem;
+}
+.schedule-history summary {
+  cursor: pointer;
+  color: var(--primary);
+  font-weight: 600;
+}
+.schedule-history ol {
+  margin: 6px 0 0;
+  padding-left: 18px;
+  display: grid;
+  gap: 4px;
+}

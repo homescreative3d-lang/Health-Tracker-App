@@ -55,6 +55,9 @@ app.MapGet("/api/health", async (AppDbContext db, INeonObjectStorage storage) =>
     await db.Database.CanConnectAsync()
         ? Results.Ok(new
         {
+            // Reminder deliveries in the last hour across all users (BE-13): a rising "failed"
+            // count, or nothing "sent" while doses are due, means reminders aren't reaching people.
+            reminders = await ReminderStats.LastHourAsync(db),
             status = "ok",
             database = "connected",
             storage = storage.IsConfigured ? "configured" : "missing",

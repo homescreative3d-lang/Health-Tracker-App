@@ -255,7 +255,7 @@ public class NotificationScheduler(IServiceScopeFactory scopes, ILogger<Notifica
 
         var localMidnight = localDate.ToDateTime(TimeOnly.MinValue);
         var startUtc = new DateTimeOffset(localMidnight, timeZone.GetUtcOffset(localMidnight)).ToUniversalTime();
-        var alreadyNotified = await db.Notifications.AnyAsync(notification => notification.UserId == user.Id && notification.Type == "refill_low" && notification.CreatedAt >= startUtc && notification.DataJson.Contains(medicine.Id.ToString()), cancellationToken);
+        var alreadyNotified = await db.Notifications.AnyAsync(notification => notification.UserId == user.Id && notification.Type == "refill_low" && notification.ResolvedAt == null && notification.CreatedAt >= startUtc && notification.DataJson.Contains(medicine.Id.ToString()), cancellationToken);
         if (alreadyNotified)
         {
             return;
@@ -276,12 +276,31 @@ public class NotificationScheduler(IServiceScopeFactory scopes, ILogger<Notifica
         var userId = user.Id;
         occurrenceUtc = occurrenceUtc.ToUniversalTime();
         var pushEnabled = !string.Equals(user.AlertMode, "alarm", StringComparison.OrdinalIgnoreCase);
-        var sent = !pushEnabled || await push.SendToUsersAsync([userId], title, body, type, dose.Id, cancellationToken, medicine.Form);
+        // The in-app notification is written first, so the bell always shows the reminder even
+        // if sending the push fails or throws; the delivery row then records what push did.
+        var inApp = new AppNotification { UserId = userId, Type = type, Title = title, Message = body, DataJson = JsonSerializer.Serialize(new { doseId = dose.Id, patientId = patient.Id, medicineId = medicine.Id, medicineForm = medicine.Form, type, deliveryStatus = pushEnabled ? "sending" : "skipped" }) };
+        db.Notifications.Add(inApp);
         var delivery = await db.NotificationDeliveries.SingleAsync(item => item.UserId == userId && item.DoseEventId == dose.Id && item.Type == type && item.ScheduledFor == occurrenceUtc, cancellationToken);
+        delivery.Status = pushEnabled ? "sending" : "skipped";
+        await db.SaveChangesAsync(cancellationToken);
+
+        var sent = false;
+        string? pushError = null;
+        if (pushEnabled)
+        {
+            try
+            {
+                sent = await push.SendToUsersAsync([userId], title, body, type, dose.Id, cancellationToken, medicine.Form);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                pushError = ex.Message;
+            }
+        }
         delivery.SentAt = pushEnabled && sent ? DateTimeOffset.UtcNow : null;
         delivery.Status = !pushEnabled ? "skipped" : sent ? "sent" : "failed";
-        delivery.Error = !pushEnabled ? "Push disabled by alarm-only preference." : sent ? null : "No active browser push subscription or delivery failed.";
-        db.Notifications.Add(new AppNotification { UserId = userId, Type = type, Title = title, Message = body, DataJson = JsonSerializer.Serialize(new { doseId = dose.Id, patientId = patient.Id, medicineId = medicine.Id, medicineForm = medicine.Form, type, deliveryStatus = !pushEnabled ? "skipped" : sent ? "sent" : "failed" }) });
+        delivery.Error = !pushEnabled ? "Push disabled by alarm-only preference." : sent ? null : pushError ?? "No active browser push subscription or delivery failed.";
+        inApp.DataJson = JsonSerializer.Serialize(new { doseId = dose.Id, patientId = patient.Id, medicineId = medicine.Id, medicineForm = medicine.Form, type, deliveryStatus = delivery.Status });
         if (pushEnabled && !sent)
         {
             // One "not delivered" notice per dose and alert type, not one per retry.

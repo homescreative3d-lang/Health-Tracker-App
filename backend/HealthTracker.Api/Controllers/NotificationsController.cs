@@ -12,7 +12,7 @@ namespace HealthTracker.Api.Controllers;
 /// </summary>
 [Authorize]
 [Route("api/notifications")]
-public class NotificationsController(AppDbContext db, IPushNotificationService push, VapidKeyStore keys) : ApiControllerBase
+public class NotificationsController(AppDbContext db, IPushNotificationService push, VapidKeyStore keys, IPatientAccessService access) : ApiControllerBase
 {
     private Guid UserId => CurrentUserId;
 
@@ -164,6 +164,57 @@ public class NotificationsController(AppDbContext db, IPushNotificationService p
         if (r.Reason == "not_configured")
             return StatusCode(StatusCodes.Status503ServiceUnavailable, body);
         return r.Reason is null ? Ok(body) : BadRequest(body);
+    }
+
+    /// <summary>
+    /// Whether this patient's dose reminders can reach anyone: the devices with notifications
+    /// turned on among the people who get them (the owner, the family and a linked patient).
+    /// Lets the app warn "Reminders for Appa reach no phone" instead of failing silently.
+    /// </summary>
+    /// <param name="patientId">Patient.</param>
+    /// <response code="200">Device counts per person.</response>
+    [HttpGet("reach/{patientId:guid}")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    public async Task<IActionResult> Reach(Guid patientId)
+    {
+        var patient = await access.GetAccessiblePatientAsync(UserId, patientId);
+        var familyIds = await db.FamilyMembers.Where(m => m.UserId == patient.UserId && m.Status == "approved").Select(m => m.FamilyId).ToListAsync();
+        var people = await db.FamilyMembers.Where(m => familyIds.Contains(m.FamilyId) && m.Status == "approved").Select(m => m.UserId).ToListAsync();
+        people.Add(patient.UserId);
+        if (patient.LinkedUserId is Guid linked)
+            people.Add(linked);
+        people = people.Distinct().ToList();
+        var devices = await db.PushSubscriptions.Where(s => people.Contains(s.UserId)).GroupBy(s => s.UserId)
+            .Select(g => new { UserId = g.Key, Count = g.Count() }).ToListAsync();
+        var names = await db.Users.Where(u => people.Contains(u.Id)).Select(u => new { u.Id, u.DisplayName }).ToListAsync();
+        return Ok(new
+        {
+            pushConfigured = keys.IsReady,
+            devices = devices.Sum(d => d.Count),
+            myDevices = devices.Where(d => d.UserId == UserId).Sum(d => d.Count),
+            people = names.Select(n => new { userId = n.Id, name = n.DisplayName, devices = devices.Where(d => d.UserId == n.Id).Sum(d => d.Count) })
+        });
+    }
+
+    /// <summary>
+    /// Reminder delivery over the last 24 hours, by status and hour: what was scheduled, sent and
+    /// failed (BE-13). Counts cover the caller's own reminders.
+    /// </summary>
+    /// <response code="200">Delivery counts.</response>
+    [HttpGet("delivery-report")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    public async Task<IActionResult> DeliveryReport()
+    {
+        var since = DateTimeOffset.UtcNow.AddHours(-24);
+        var rows = await db.NotificationDeliveries.Where(d => d.UserId == UserId && d.ScheduledFor >= since).ToListAsync();
+        return Ok(new
+        {
+            since,
+            total = rows.Count,
+            byStatus = rows.GroupBy(r => r.Status).ToDictionary(g => g.Key, g => g.Count()),
+            byType = rows.GroupBy(r => r.Type).ToDictionary(g => g.Key, g => g.Count()),
+            lastError = rows.Where(r => r.Error != null).OrderByDescending(r => r.ScheduledFor).Select(r => r.Error).FirstOrDefault()
+        });
     }
 
     /// <summary>

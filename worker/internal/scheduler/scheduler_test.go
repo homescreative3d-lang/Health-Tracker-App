@@ -58,3 +58,28 @@ func TestFinalAlertCatchUpWindow(t *testing.T) {
 		})
 	}
 }
+
+func TestVersionedScheduleUsesTheVersionInForce(t *testing.T) {
+	start := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	m := medicine{Frequency: "daily", Times: `["21:00"]`, SpecificDays: "[]", StartDate: start, DurationType: "ongoing", IsRecurring: true,
+		ScheduleValidFrom: sql.NullTime{Time: time.Date(2026, 12, 20, 0, 0, 0, 0, time.UTC), Valid: true},
+		ScheduleHistory:   `[{"validFrom":"2026-12-01","validTo":"2026-12-20","times":["08:00"],"frequencyPattern":"daily","specificDays":[],"cycleEvery":1,"cycleUnit":"days"}]`}
+	if got := timesOn(m, time.Date(2026, 12, 19, 0, 0, 0, 0, time.UTC)); len(got) != 1 || got[0] != "08:00" {
+		t.Fatalf("Dec 19: got %v, want [08:00]", got)
+	}
+	if got := timesOn(m, time.Date(2026, 12, 20, 0, 0, 0, 0, time.UTC)); len(got) != 1 || got[0] != "21:00" {
+		t.Fatalf("Dec 20: got %v, want [21:00]", got)
+	}
+}
+
+func TestEndedMedicineHasNoDoses(t *testing.T) {
+	start := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	m := medicine{Frequency: "daily", Times: `["08:00"]`, StartDate: start, DurationType: "ongoing", IsRecurring: true,
+		EndedOn: sql.NullTime{Time: time.Date(2026, 12, 10, 0, 0, 0, 0, time.UTC), Valid: true}}
+	if occurs(m, time.Date(2026, 12, 10, 0, 0, 0, 0, time.UTC)) {
+		t.Fatal("ended medicine should not occur on its end date")
+	}
+	if !occurs(m, time.Date(2026, 12, 9, 0, 0, 0, 0, time.UTC)) {
+		t.Fatal("medicine should occur before its end date")
+	}
+}

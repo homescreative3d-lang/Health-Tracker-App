@@ -102,21 +102,34 @@ public class Medicine
     public DateTimeOffset? LastRefillAt { get; set; }
 
     /// <summary>
-    /// First date this medicine no longer occurs because its schedule was rescheduled into a new
-    /// medicine record (history before this date stays attached to this record).
+    /// First date this medicine no longer occurs (null while it runs). Before schedules were
+    /// versioned, a reschedule ended the old record here and copied it; those copies are merged
+    /// back into one medicine at startup (see <c>ScheduleVersionMigration</c>).
     /// </summary>
     public DateOnly? EndedOn { get; set; }
 
-    /// <summary>The medicine record this one replaced when its schedule was rescheduled.</summary>
+    /// <summary>Legacy: the record this one was copied from by an old-style reschedule (null after migration).</summary>
     public Guid? RescheduledFromId { get; set; }
+
+    /// <summary>
+    /// First date the current schedule (times and frequency on this row) applies; null means
+    /// since <see cref="StartDate"/>. Earlier schedules are in <see cref="ScheduleHistoryJson"/>.
+    /// </summary>
+    public DateOnly? ScheduleValidFrom { get; set; }
+
+    /// <summary>
+    /// JSON array of the medicine's earlier schedules, each with <c>validFrom</c> and an exclusive
+    /// <c>validTo</c> (see <c>Domain.ScheduleVersion</c>). Stock, pauses and history stay on this one row.
+    /// </summary>
+    public string ScheduleHistoryJson { get; set; } = "[]";
 
     /// <summary>JSON array of the dose times before the schedule was rescheduled (shown as "was 8:00 AM").</summary>
     public string? PreviousTimesJson { get; set; }
 
     /// <summary>
-    /// Local <c>HH:mm</c> time the medicine was added (or rescheduled) on its start date. On
-    /// <see cref="StartDate"/> only dose times later than this are scheduled, so adding a medicine in
-    /// the evening simply skips today's morning dose instead of creating a missed one.
+    /// Local <c>HH:mm</c> time the medicine was added (or its schedule changed) on the first day of
+    /// the current schedule. On that day only dose times later than this are scheduled, so adding a
+    /// medicine in the evening simply skips today's morning dose instead of creating a missed one.
     /// </summary>
     public string? FirstDoseTime { get; set; }
 }
@@ -195,6 +208,13 @@ public class AppNotification
     public string DataJson { get; set; } = "{}";
     public bool IsRead { get; set; }
     public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
+    /// <summary>
+    /// When the situation the alert describes was cleared by the event that clears it (for a refill
+    /// reminder: stock back above the threshold). Resolved alerts stay in the list, greyed out.
+    /// </summary>
+    public DateTimeOffset? ResolvedAt { get; set; }
+    /// <summary>What resolved it, e.g. "Refilled: 30 tablets in stock".</summary>
+    public string? ResolvedReason { get; set; }
 }
 
 /// <summary>A browser/device Web Push subscription.</summary>

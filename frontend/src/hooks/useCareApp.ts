@@ -505,7 +505,7 @@ export function useCareApp() {
       setJustChangedMedicine(updated.id);
       // The server starts the new times later when today's dose was already recorded.
       flash(
-        updated.startDate > effectiveDate
+        (updated.scheduleValidFrom || updated.startDate) > effectiveDate
           ? `Today's ${m.name} dose stays as it was. The new times start ${longDate(updated.startDate)}.`
           : `${m.name} rescheduled from ${dateLabel(effectiveDate)}`,
       );

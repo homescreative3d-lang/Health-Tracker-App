@@ -1,4 +1,5 @@
 import { tokenStore } from "./tokenStore";
+import { codeForStatus, friendlyError } from "../lib/errorMessages";
 
 /** API base URL; configure with `VITE_API_URL` (no trailing slash). */
 export const API_BASE = (
@@ -10,6 +11,8 @@ export class ApiError extends Error {
   constructor(
     message: string,
     public readonly status: number,
+    /** Stable error code from the API (e.g. `validation_error`, `not_found`, `server_error`). */
+    public readonly code?: string,
   ) {
     super(message);
     this.name = "ApiError";
@@ -33,11 +36,16 @@ export async function request<T>(path: string, init: RequestInit = {}, auth = tr
   try {
     response = await fetch(API_BASE + path, { ...init, headers });
   } catch {
-    throw new ApiError("Can't reach the server. Check your connection and try again.", 0);
+    throw new ApiError(friendlyError("network", ""), 0, "network");
   }
   if (!response.ok) {
     const body = await response.json().catch(() => ({}));
-    throw new ApiError(body.message || body.title || "Request failed", response.status);
+    const code: string = body.code || codeForStatus(response.status);
+    throw new ApiError(
+      friendlyError(code, body.message || body.title || ""),
+      response.status,
+      code,
+    );
   }
   return response.status === 204 ? (undefined as T) : response.json();
 }

@@ -97,7 +97,19 @@ export type Notification = {
   dataJson: string;
   isRead: boolean;
   createdAt: string;
+  /** Set when the event that clears the alert happened (e.g. stock topped up). */
+  resolvedAt?: string | null;
+  resolvedReason?: string | null;
 };
+/** One version of a medicine's schedule: `times` from `validFrom` until (not including) `validTo`. */
+export type ScheduleVersion = {
+  validFrom: string;
+  validTo?: string | null;
+  times: string[];
+  /** Why this version was replaced. */
+  changeReason?: string | null;
+};
+
 export type Medicine = {
   id: string;
   name: string;
@@ -120,12 +132,16 @@ export type Medicine = {
   isRecurring: boolean;
   pauseStartDate?: string | null;
   pauseEndDate?: string | null;
-  /** Set when the schedule was rescheduled into a newer record; the medicine stops on this date. */
+  /** Set when the medicine was stopped; it has no doses from this date. */
   endedOn?: string | null;
-  /** The record this medicine replaced when its schedule was rescheduled. */
+  /** Legacy (before versioned schedules): the record this one was copied from. */
   rescheduledFromId?: string | null;
-  /** Dose times before the reschedule (for "was 8:00 AM"). */
+  /** Dose times of the previous schedule version (for "was 8:00 AM"). */
   previousTimes?: string[] | null;
+  /** First day of the current schedule version (`times`); may be in the future. */
+  scheduleValidFrom?: string | null;
+  /** Every schedule version, oldest first; the last one is current. */
+  scheduleHistory?: ScheduleVersion[] | null;
   /** How much to take per dose, e.g. "½ tablet", "5 ml" (required for new medicines). */
   doseAmount?: string;
   /** Stock on hand in `stockUnit` (tablets, ml…). */

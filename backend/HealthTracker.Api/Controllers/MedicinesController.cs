@@ -34,8 +34,8 @@ public class MedicinesController(AppDbContext db, IPatientAccessService access, 
     {
         var p = await P(patientId);
         var meds = await db.Medicines.Where(x => x.PatientId == p.Id).ToListAsync();
-        var proj = await Projections(p, meds, 1);
-        var refills = await LastRefills(meds.Select(m => m.Id).ToList());
+        var proj = await Projections(db, p, meds, 1);
+        var refills = await LastRefills(db, meds.Select(m => m.Id).ToList());
         return Ok(meds.Select(m => Map(m, p, proj[m.Id], refills.TryGetValue(m.Id, out var at) ? at : null)));
     }
 
@@ -171,13 +171,18 @@ public class MedicinesController(AppDbContext db, IPatientAccessService access, 
 
     /// <summary>Maps an entity to its API response.</summary>
     static MedicineResponse Map(Medicine m, Patient p, StockProjection? sp = null, DateTimeOffset? lastRefill = null) => new(m.Id, p.Id.ToString(), p.Name, m.Name, m.Strength, m.Form, m.Condition, m.FrequencyPattern, JsonSerializer.Deserialize<List<string>>(m.SpecificDaysJson) ?? [], m.CycleEvery, m.CycleUnit, JsonSerializer.Deserialize<List<string>>(m.TimesJson) ?? [], m.Liquid, m.WithFood, m.StartDate.ToString("yyyy-MM-dd"), m.DurationType, m.DurationValue, m.DurationUnit, m.SupplyCount, m.RefillThreshold, m.IsRecurring, m.PauseStartDate?.ToString("yyyy-MM-dd"), m.PauseEndDate?.ToString("yyyy-MM-dd"), m.EndedOn?.ToString("yyyy-MM-dd"), m.RescheduledFromId, string.IsNullOrWhiteSpace(m.PreviousTimesJson) ? null : JsonSerializer.Deserialize<List<string>>(m.PreviousTimesJson), m.DoseAmount,
-        m.StockQuantity, m.StockUnit, sp?.PerDose ?? 1, sp?.DaysLeft, sp?.RunOutDate?.ToString("yyyy-MM-dd"), sp?.Status ?? "ok", m.PrescribedBy, lastRefill ?? m.LastRefillAt);
+        m.StockQuantity, m.StockUnit, sp?.PerDose ?? 1, sp?.DaysLeft, sp?.RunOutDate?.ToString("yyyy-MM-dd"), sp?.Status ?? "ok", m.PrescribedBy, lastRefill ?? m.LastRefillAt,
+        (m.ScheduleValidFrom ?? m.StartDate).ToString("yyyy-MM-dd"),
+        ScheduleVersions.All(m).Select(v => new ScheduleVersionResponse(v.ValidFrom.ToString("yyyy-MM-dd"), v.ValidTo?.ToString("yyyy-MM-dd"), v.Times, v.EndReason)).ToList());
 
     /// <summary>Maps one medicine with its live stock projection.</summary>
-    async Task<MedicineResponse> MapOne(Medicine m, Patient p)
+    Task<MedicineResponse> MapOne(Medicine m, Patient p) => MapWithStock(db, m, p);
+
+    /// <summary>Maps one medicine with its live stock projection (shared with the actions controller).</summary>
+    internal static async Task<MedicineResponse> MapWithStock(AppDbContext db, Medicine m, Patient p)
     {
-        var proj = await Projections(p, [m], 1);
-        var last = await LastRefills([m.Id]);
+        var proj = await Projections(db, p, [m], 1);
+        var last = await LastRefills(db, [m.Id]);
         return Map(m, p, proj[m.Id], last.TryGetValue(m.Id, out var at) ? at : null);
     }
 
@@ -202,7 +207,7 @@ public class MedicinesController(AppDbContext db, IPatientAccessService access, 
     }
 
     /// <summary>Latest fill date per medicine (from the refill trail).</summary>
-    async Task<Dictionary<Guid, DateTimeOffset>> LastRefills(List<Guid> ids) =>
+    static async Task<Dictionary<Guid, DateTimeOffset>> LastRefills(AppDbContext db, List<Guid> ids) =>
         (await db.RefillLogs.Where(r => ids.Contains(r.MedicineId) && r.Kind != "adjustment").ToListAsync())
             .GroupBy(r => r.MedicineId).ToDictionary(g => g.Key, g => g.Max(r => r.At));
 
@@ -210,16 +215,27 @@ public class MedicinesController(AppDbContext db, IPatientAccessService access, 
     /// Stock projections for a patient's medicines over <paramref name="days"/> days, using the
     /// owner's time zone and excluding doses already recorded today.
     /// </summary>
-    async Task<Dictionary<Guid, StockProjection>> Projections(Patient p, List<Medicine> meds, int days)
+    static async Task<Dictionary<Guid, StockProjection>> Projections(AppDbContext db, Patient p, List<Medicine> meds, int days)
     {
         var owner = await db.Users.FindAsync(p.UserId);
-        var today = DoseSchedule.LocalToday(DoseSchedule.ResolveTimeZone(owner?.TimeZoneId));
+        var zone = DoseSchedule.ResolveTimeZone(owner?.TimeZoneId);
+        var today = DoseSchedule.LocalToday(zone);
+        // Doses still to come today: times not yet recorded (taken, skipped, moved or missed) whose
+        // "due now" hour hasn't passed. A missed dose no longer counts as stock that will be used,
+        // so it doesn't pull the run-out date a day earlier.
+        var dueFrom = TimeOnly.FromDateTime(TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow, zone).DateTime)
+            .AddMinutes(-DoseSchedule.ActionWindowMinutes).ToString("HH:mm");
+        if (string.CompareOrdinal(dueFrom, DoseSchedule.LocalTimeNow(zone)) > 0)
+            dueFrom = "00:00"; // the hour before now started yesterday
         var ids = meds.Select(m => m.Id).ToList();
-        var doneToday = (await db.DoseEvents.Where(e => ids.Contains(e.MedicineId) && e.Date == today && (e.Status == "taken" || e.Status == "skipped" || e.Status == "rescheduled")).ToListAsync())
-            .GroupBy(e => e.MedicineId).ToDictionary(g => g.Key, g => g.Count());
+        var recorded = (await db.DoseEvents.Where(e => ids.Contains(e.MedicineId) && e.Date == today && e.RescheduledFromId == null && e.Status != "pending").ToListAsync())
+            .Where(e => e.Status != "missed") // an overdue dose can still be taken while due
+            .GroupBy(e => e.MedicineId).ToDictionary(g => g.Key, g => g.Select(e => e.Time).ToHashSet());
         return meds.ToDictionary(m => m.Id, m =>
         {
-            var remainingToday = Math.Max(0, DoseSchedule.TimesOn(m, today).Count - doneToday.GetValueOrDefault(m.Id));
+            var done = recorded.GetValueOrDefault(m.Id) ?? [];
+            var remainingToday = DoseSchedule.TimesOn(m, today)
+                .Count(t => !done.Contains(t) && string.CompareOrdinal(t, dueFrom) >= 0);
             return StockPlanner.Project(m, today, remainingToday, days);
         });
     }
@@ -279,8 +295,8 @@ public class MedicinesController(AppDbContext db, IPatientAccessService access, 
         var meds = (await db.Medicines.Where(x => x.PatientId == p.Id).ToListAsync())
             .Where(m => (!m.EndedOn.HasValue || m.EndedOn > today)).ToList();
         days = Math.Clamp(days, 1, 365);
-        var proj = await Projections(p, meds, days);
-        var refills = await LastRefills(meds.Select(m => m.Id).ToList());
+        var proj = await Projections(db, p, meds, days);
+        var refills = await LastRefills(db, meds.Select(m => m.Id).ToList());
         var rows = meds.Select(m =>
         {
             var sp = proj[m.Id];

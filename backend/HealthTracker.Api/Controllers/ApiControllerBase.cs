@@ -23,5 +23,5 @@ public abstract class ApiControllerBase : ControllerBase
     /// Returns a 400 response with a user-facing message.
     /// </summary>
     /// <param name="message">Message shown to the user.</param>
-    protected BadRequestObjectResult BadRequestMessage(string message) => BadRequest(new { message });
+    protected BadRequestObjectResult BadRequestMessage(string message) => BadRequest(new { message, code = "validation_error" });
 }
