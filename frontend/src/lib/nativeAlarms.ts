@@ -102,9 +102,14 @@ export async function syncNativeAlarms(
 
   // Clear what we scheduled before, then schedule the next slots (max 60 to respect OS limits).
   const pending = await LocalNotifications.getPending();
-  if (pending.notifications.length)
+  // Only replace Tended medication reminders. Do not cancel unrelated notifications
+  // another feature or native plugin may have scheduled.
+  const tendedPending = pending.notifications.filter(
+    (n) => n.actionTypeId === "TENDED_DOSE" || (n.channelId || "").startsWith("tended-alarm-"),
+  );
+  if (tendedPending.length)
     await LocalNotifications.cancel({
-      notifications: pending.notifications.map((n) => ({ id: n.id })),
+      notifications: tendedPending.map((n) => ({ id: n.id })),
     });
   if (timing.alertMode === "notification") return;
 
