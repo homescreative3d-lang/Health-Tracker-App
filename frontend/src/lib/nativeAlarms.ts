@@ -162,7 +162,8 @@ export async function syncNativeAlarms(
   // Preserve explicit snoozes across the 30-second full schedule refresh.
   try {
     const snoozes = JSON.parse(localStorage.getItem(SNOOZES_KEY) || "[]") as NativeSnooze[];
-    const activeSnoozes = snoozes.filter((s) => s.at > now);
+    const pendingDoseIds = new Set(doses.filter(({ dose }) => !["taken", "skipped", "rescheduled"].includes(dose.status)).map(({ dose }) => dose.id));
+    const activeSnoozes = snoozes.filter((s) => s.at > now && pendingDoseIds.has(s.doseId));
     localStorage.setItem(SNOOZES_KEY, JSON.stringify(activeSnoozes));
     for (const snooze of activeSnoozes) {
       items.push({
