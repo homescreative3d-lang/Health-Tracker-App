@@ -218,7 +218,7 @@ public class NotificationScheduler(IServiceScopeFactory scopes, ILogger<Notifica
             var occurrenceUtc = scheduledUtc.AddMinutes(-user.NotificationLeadMinutes + slot * repeatMinutes).ToUniversalTime();
             if (occurrenceUtc <= now && await Reserve(db, user.Id, dose.Id, "reminder", occurrenceUtc, cancellationToken))
             {
-                await Deliver(db, user.Id, patient, medicine, dose, "Medicine reminder", $"{medicine.Name} ({medicine.Strength}) for {patient.Name} is due at {timeOfDay}{label}.", "dose_reminder", occurrenceUtc, push, cancellationToken);
+                await Deliver(db, user, patient, medicine, dose, "Medicine reminder", $"{medicine.Name} ({medicine.Strength}) for {patient.Name} is due at {timeOfDay}{label}.", "dose_reminder", occurrenceUtc, push, cancellationToken);
             }
         }
 
@@ -226,7 +226,7 @@ public class NotificationScheduler(IServiceScopeFactory scopes, ILogger<Notifica
         // (it used to be sent only if a pass happened in the exact minute of the dose).
         if (user.FinalNotificationEnabled && minutesUntilDose <= 0 && minutesUntilDose > -60.0 && await Reserve(db, user.Id, dose.Id, "final", scheduledUtc, cancellationToken))
         {
-            await Deliver(db, user.Id, patient, medicine, dose, "Medicine due now", $"{medicine.Name} ({medicine.Strength}) for {patient.Name} is due now{label}.", "dose_final", scheduledUtc, push, cancellationToken);
+            await Deliver(db, user, patient, medicine, dose, "Medicine due now", $"{medicine.Name} ({medicine.Strength}) for {patient.Name} is due now{label}.", "dose_final", scheduledUtc, push, cancellationToken);
         }
 
         if (minutesUntilDose <= 0 && dose.Status == "pending")
@@ -238,7 +238,7 @@ public class NotificationScheduler(IServiceScopeFactory scopes, ILogger<Notifica
 
         if (minutesUntilDose <= -1.0 && dose.Status == "missed" && await Reserve(db, user.Id, dose.Id, "missed", scheduledUtc, cancellationToken))
         {
-            await Deliver(db, user.Id, patient, medicine, dose, "Dose missed", $"{medicine.Name} ({medicine.Strength}) for {patient.Name} was not marked taken at {timeOfDay}{label}.", "dose_missed", scheduledUtc, push, cancellationToken);
+            await Deliver(db, user, patient, medicine, dose, "Dose missed", $"{medicine.Name} ({medicine.Strength}) for {patient.Name} was not marked taken at {timeOfDay}{label}.", "dose_missed", scheduledUtc, push, cancellationToken);
         }
     }
 
@@ -271,8 +271,9 @@ public class NotificationScheduler(IServiceScopeFactory scopes, ILogger<Notifica
     /// Sends a reserved reminder via Web Push, records the delivery outcome and stores the in-app
     /// notification (plus a "not delivered" notice when push fails).
     /// </summary>
-    private static async Task Deliver(AppDbContext db, Guid userId, Patient patient, Medicine medicine, DoseEvent dose, string title, string body, string type, DateTimeOffset occurrenceUtc, IPushNotificationService push, CancellationToken cancellationToken)
+    private static async Task Deliver(AppDbContext db, AppUser user, Patient patient, Medicine medicine, DoseEvent dose, string title, string body, string type, DateTimeOffset occurrenceUtc, IPushNotificationService push, CancellationToken cancellationToken)
     {
+        var userId = user.Id;
         occurrenceUtc = occurrenceUtc.ToUniversalTime();
         var pushEnabled = !string.Equals(user.AlertMode, "alarm", StringComparison.OrdinalIgnoreCase);
         var sent = !pushEnabled || await push.SendToUsersAsync([userId], title, body, type, dose.Id, cancellationToken, medicine.Form);
