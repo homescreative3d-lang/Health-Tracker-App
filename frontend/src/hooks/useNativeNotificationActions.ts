@@ -84,7 +84,8 @@ export function useNativeNotificationActions(
           state.current.onOpenToday();
         },
       );
-      remove = () => listener.remove();
+      if (!active) await listener.remove();
+      else remove = () => listener.remove();
     }).catch(() => {
       // Native notification actions are an enhancement; the app remains usable without them.
     });
