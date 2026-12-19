@@ -39,7 +39,15 @@ export function AlarmSettings({ mode, onModeChange }: AlarmSettingsProps) {
   const [testing, setTesting] = useState(false);
   const [message, setMessage] = useState("");
   const file = useRef<HTMLInputElement>(null);
-  const canVibrate = typeof navigator !== "undefined" && "vibrate" in navigator;
+  const [canVibrate, setCanVibrate] = useState(
+    typeof navigator !== "undefined" && "vibrate" in navigator,
+  );
+
+  useEffect(() => {
+    void import("@capacitor/core").then(({ Capacitor }) => {
+      if (Capacitor.isNativePlatform()) setCanVibrate(true);
+    });
+  }, []);
   const alarmOn = mode !== "notification";
 
   /** Saves device preferences immediately. */
