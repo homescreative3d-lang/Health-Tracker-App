@@ -43,7 +43,8 @@ export function saveNativeSnooze(snooze: NativeSnooze): void {
     localStorage.setItem(SNOOZES_KEY, JSON.stringify([snooze]));
   }
 }
-\nconst CHANNELS: Record<string, { id: string; sound: string; name: string }> = {
+
+const CHANNELS: Record<string, { id: string; sound: string; name: string }> = {
   chime: {
     id: "tended-alarm-chime",
     sound: "tended_chime.wav",
