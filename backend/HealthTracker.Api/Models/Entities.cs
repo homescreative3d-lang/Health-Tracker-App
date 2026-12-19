@@ -23,6 +23,28 @@ public class AppUser
     /// <summary>Soft delete: the account is closed but the row is kept; signing up again with the same email reactivates it.</summary>
     public bool IsDeleted { get; set; }
     public DateTimeOffset? DeletedAt { get; set; }
+
+    /// <summary>
+    /// May sign in on the Enterprise page and create organisations. Given once to every account
+    /// that existed when Enterprise launched; new sign-ups never get it.
+    /// </summary>
+    public bool EnterpriseAccess { get; set; }
+    /// <summary>Created by an organisation: must set a password on first sign-in (with the setup code).</summary>
+    public bool MustSetPassword { get; set; }
+    /// <summary>The organisation that created this account, if any.</summary>
+    public Guid? CreatedByOrganizationId { get; set; }
+    /// <summary>Hash of the one-time setup code for the first sign-in (never stored in plain text).</summary>
+    public string? SetupCodeHash { get; set; }
+    public DateTimeOffset? SetupCodeExpiresAt { get; set; }
+    /// <summary>
+    /// The user started their own individual profile. Accounts linked to a patient record (e.g. made
+    /// by an organisation) are read-only until then; afterwards only the linked records stay read-only.
+    /// </summary>
+    public bool IndividualProfile { get; set; }
+    /// <summary>Failed sign-ins in a row (reset on success); the account locks for a while after too many.</summary>
+    public int FailedLoginCount { get; set; }
+    public DateTimeOffset? LockedUntil { get; set; }
+    public DateTimeOffset? LastLoginAt { get; set; }
 }
 
 /// <summary>A person whose medicines are tracked. Owned by one user; shared with that user's approved family members.</summary>
@@ -50,6 +72,13 @@ public class Patient
     public string? DoctorPhotoUrl { get; set; }
     /// <summary>JSON array of stored attachment metadata (name, MIME type, key, size).</summary>
     public string AttachmentsJson { get; set; } = "[]";
+    /// <summary>
+    /// Set for patients of an organisation: access then follows organisation roles and
+    /// assignments (not the creator's family), and the patient's own login sees it read-only.
+    /// </summary>
+    public Guid? OrganizationId { get; set; }
+    /// <summary>Soft-removed from the organisation (kept for the audit trail).</summary>
+    public bool IsArchived { get; set; }
 }
 
 /// <summary>A medicine schedule definition; daily <see cref="DoseEvent"/> rows are generated from it.</summary>
@@ -102,21 +131,34 @@ public class Medicine
     public DateTimeOffset? LastRefillAt { get; set; }
 
     /// <summary>
-    /// First date this medicine no longer occurs because its schedule was rescheduled into a new
-    /// medicine record (history before this date stays attached to this record).
+    /// First date this medicine no longer occurs (null while it runs). Before schedules were
+    /// versioned, a reschedule ended the old record here and copied it; those copies are merged
+    /// back into one medicine at startup (see <c>ScheduleVersionMigration</c>).
     /// </summary>
     public DateOnly? EndedOn { get; set; }
 
-    /// <summary>The medicine record this one replaced when its schedule was rescheduled.</summary>
+    /// <summary>Legacy: the record this one was copied from by an old-style reschedule (null after migration).</summary>
     public Guid? RescheduledFromId { get; set; }
+
+    /// <summary>
+    /// First date the current schedule (times and frequency on this row) applies; null means
+    /// since <see cref="StartDate"/>. Earlier schedules are in <see cref="ScheduleHistoryJson"/>.
+    /// </summary>
+    public DateOnly? ScheduleValidFrom { get; set; }
+
+    /// <summary>
+    /// JSON array of the medicine's earlier schedules, each with <c>validFrom</c> and an exclusive
+    /// <c>validTo</c> (see <c>Domain.ScheduleVersion</c>). Stock, pauses and history stay on this one row.
+    /// </summary>
+    public string ScheduleHistoryJson { get; set; } = "[]";
 
     /// <summary>JSON array of the dose times before the schedule was rescheduled (shown as "was 8:00 AM").</summary>
     public string? PreviousTimesJson { get; set; }
 
     /// <summary>
-    /// Local <c>HH:mm</c> time the medicine was added (or rescheduled) on its start date. On
-    /// <see cref="StartDate"/> only dose times later than this are scheduled, so adding a medicine in
-    /// the evening simply skips today's morning dose instead of creating a missed one.
+    /// Local <c>HH:mm</c> time the medicine was added (or its schedule changed) on the first day of
+    /// the current schedule. On that day only dose times later than this are scheduled, so adding a
+    /// medicine in the evening simply skips today's morning dose instead of creating a missed one.
     /// </summary>
     public string? FirstDoseTime { get; set; }
 }
@@ -195,6 +237,13 @@ public class AppNotification
     public string DataJson { get; set; } = "{}";
     public bool IsRead { get; set; }
     public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
+    /// <summary>
+    /// When the situation the alert describes was cleared by the event that clears it (for a refill
+    /// reminder: stock back above the threshold). Resolved alerts stay in the list, greyed out.
+    /// </summary>
+    public DateTimeOffset? ResolvedAt { get; set; }
+    /// <summary>What resolved it, e.g. "Refilled: 30 tablets in stock".</summary>
+    public string? ResolvedReason { get; set; }
 }
 
 /// <summary>A browser/device Web Push subscription.</summary>
@@ -296,6 +345,8 @@ public class AuditLog
     /// <summary>JSON with before/after values.</summary>
     public string DetailsJson { get; set; } = "{}";
     public DateTimeOffset At { get; set; } = DateTimeOffset.UtcNow;
+    /// <summary>The organisation the change (or view) belongs to, for the organisation's audit log.</summary>
+    public Guid? OrganizationId { get; set; }
 }
 
 /// <summary>A switchable feature (DB-driven). All features default to on.</summary>

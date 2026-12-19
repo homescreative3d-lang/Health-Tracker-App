@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ArrowLeft, BookOpen, Eye } from "lucide-react";
+import { ArrowLeft, BookOpen, Eye, Building2 } from "lucide-react";
 import type { Dose, Medicine } from "../../api";
 import { RescheduleDialog } from "../modals/RescheduleDialog";
 import { ErrorBoundary } from "../../components/ErrorBoundary";
@@ -20,6 +20,7 @@ import { AccountDetails } from "./AccountDetails";
 import { PatientDetails } from "./PatientDetails";
 import { FamilyManagement } from "./FamilyManagement";
 import { NotificationSettings } from "../notifications/NotificationSettings";
+import { ReminderReachBanner } from "../../components/ReminderReachBanner";
 import { NotificationInbox } from "../notifications/NotificationInbox";
 
 /** Views that act on a single patient and therefore show the patient switcher. */
@@ -66,14 +67,26 @@ export function Hub() {
             onNavigate={setTab}
             variant="side"
             footer={
-              <button
-                className="guide-link"
-                aria-label="How to use Tended"
-                onClick={() => app.setGuide(true)}
-              >
-                <BookOpen size={18} aria-hidden="true" />
-                <span>How to use Tended</span>
-              </button>
+              <>
+                {(user.enterpriseAccess || (user.organizations?.length ?? 0) > 0) && (
+                  <button
+                    className="guide-link"
+                    aria-label="Switch to Tended Enterprise"
+                    onClick={() => app.setWorkspace("enterprise")}
+                  >
+                    <Building2 size={18} aria-hidden="true" />
+                    <span>Enterprise</span>
+                  </button>
+                )}
+                <button
+                  className="guide-link"
+                  aria-label="How to use Tended"
+                  onClick={() => app.setGuide(true)}
+                >
+                  <BookOpen size={18} aria-hidden="true" />
+                  <span>How to use Tended</span>
+                </button>
+              </>
             }
           />
         </aside>
@@ -82,10 +95,22 @@ export function Hub() {
             <div className="readonly-banner" role="status">
               <Eye size={18} aria-hidden="true" />
               <p>
-                <b>View-only access.</b> You're linked as the patient
+                <b>View-only access.</b>{" "}
+                {user.createdByOrganization
+                  ? `${user.createdByOrganization} shares this plan with you`
+                  : "You're linked as the patient"}
                 {patient.name ? ` (${patient.name})` : ""}. Your caregivers manage the plan
                 {canAct ? "; you can mark your own doses" : ""}.
               </p>
+              {!user.individualProfile && (
+                <button
+                  type="button"
+                  className="btn soft sm"
+                  onClick={() => void app.startIndividualProfile()}
+                >
+                  Start my own profile
+                </button>
+              )}
             </div>
           )}
           {PATIENT_SCOPED.includes(tab) && patient.id && (
@@ -97,6 +122,13 @@ export function Hub() {
           )}
           <ErrorBoundary key={`eb:${tab}:${patient.id}`}>
             <div className="view" key={`${tab}:${patient.id}`}>
+              {tab === "today" && (
+                <ReminderReachBanner
+                  patientId={patient.id}
+                  patientName={patient.name || "this patient"}
+                  onSetup={() => setTab("notifications")}
+                />
+              )}
               {tab === "today" && (
                 <Today
                   patient={patient}

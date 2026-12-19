@@ -32,13 +32,18 @@ public sealed class GlobalExceptionHandler(ILogger<GlobalExceptionHandler> log) 
     /// <returns><c>true</c>: the exception is always handled.</returns>
     public async ValueTask<bool> TryHandleAsync(HttpContext context, Exception exception, CancellationToken ct)
     {
-        var (status, message) = exception switch
+        // Every error carries a stable code that clients map to their own (translated) wording;
+        // the message is a friendly English fallback. Framework argument errors (which name a
+        // parameter) are internal details, so they get a generic message instead of their text.
+        var (status, code, message) = exception switch
         {
-            ArgumentException or FormatException => (StatusCodes.Status400BadRequest, exception.Message),
-            UnauthorizedAccessException => (StatusCodes.Status403Forbidden, exception.Message),
-            KeyNotFoundException => (StatusCodes.Status404NotFound, exception.Message),
-            OperationCanceledException when context.RequestAborted.IsCancellationRequested => (499, "Request cancelled."),
-            _ => (StatusCodes.Status500InternalServerError, "Something went wrong on our side. Please try again.")
+            ArgumentException { ParamName: not null } => (StatusCodes.Status400BadRequest, "invalid_request", "We couldn't process that. Check the details and try again."),
+            ArgumentException or FormatException => (StatusCodes.Status400BadRequest, "validation_error", exception.Message),
+            UnauthorizedAccessException when context.User.Identity?.IsAuthenticated != true => (StatusCodes.Status401Unauthorized, "signed_out", exception.Message),
+            UnauthorizedAccessException => (StatusCodes.Status403Forbidden, "forbidden", exception.Message),
+            KeyNotFoundException => (StatusCodes.Status404NotFound, "not_found", exception.Message),
+            OperationCanceledException when context.RequestAborted.IsCancellationRequested => (499, "cancelled", "Request cancelled."),
+            _ => (StatusCodes.Status500InternalServerError, "server_error", "Something went wrong on our side. Please try again.")
         };
         if (status >= 500)
             log.LogError(exception, "Unhandled exception for {Method} {Path}", context.Request.Method, context.Request.Path);
@@ -52,6 +57,7 @@ public sealed class GlobalExceptionHandler(ILogger<GlobalExceptionHandler> log) 
             Instance = context.Request.Path
         };
         problem.Extensions["message"] = message;
+        problem.Extensions["code"] = code;
         problem.Extensions["traceId"] = context.TraceIdentifier;
         context.Response.StatusCode = status;
         await context.Response.WriteAsJsonAsync(problem, ct);

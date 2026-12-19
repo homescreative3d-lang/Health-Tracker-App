@@ -81,10 +81,10 @@ public sealed class NeonObjectStorage : INeonObjectStorage
         if (!IsConfigured)
             throw new InvalidOperationException("Neon Object Storage is not configured.");
         if (string.IsNullOrWhiteSpace(dataUrl))
-            throw new ArgumentException("Image data is required.");
+            throw new ArgumentException("Choose a photo first, or save without one.");
         var comma = dataUrl.IndexOf(',');
         if (!dataUrl.StartsWith("data:image/", StringComparison.OrdinalIgnoreCase) || comma < 0)
-            throw new ArgumentException("Image must be a valid image data URL.");
+            throw new ArgumentException("That file isn't a picture we can read. Try a JPEG or PNG photo.");
         var meta = dataUrl[5..comma];
         var mime = meta.Split(';')[0].Trim().ToLowerInvariant();
         var allowed = new[]
@@ -100,7 +100,7 @@ public sealed class NeonObjectStorage : INeonObjectStorage
             throw new ArgumentException("Only JPEG, PNG, WebP, GIF and HEIC/HEIF images are supported.");
         var bytes = Convert.FromBase64String(dataUrl[(comma + 1)..]);
         if (bytes.Length > 1024 * 1024)
-            throw new ArgumentException("Image must be 1 MB or smaller.");
+            throw new ArgumentException("That photo is too large. Choose one under 1 MB.");
         await using var stream = new MemoryStream(bytes);
         await _s3.PutObjectAsync(new PutObjectRequest { BucketName = bucket, Key = key, InputStream = stream, ContentType = mime }, ct);
         return key;
@@ -113,7 +113,7 @@ public sealed class NeonObjectStorage : INeonObjectStorage
             throw new InvalidOperationException("Neon Object Storage is not configured.");
         var comma = dataUrl.IndexOf(',');
         if (comma < 0 || !dataUrl[..comma].Contains(";base64", StringComparison.OrdinalIgnoreCase))
-            throw new ArgumentException("The selected file could not be read.");
+            throw new ArgumentException("That file couldn't be read. Try choosing it again.");
         var mime = mimeType.Trim().ToLowerInvariant();
         var allowed = new[]
         {

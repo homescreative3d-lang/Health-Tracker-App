@@ -36,22 +36,30 @@ public static class DoseSchedule
     {
         if (date < medicine.StartDate || IsPaused(medicine, date))
             return false;
-        // A rescheduled medicine hands over to its replacement from EndedOn onwards.
+        // A stopped medicine (or a legacy rescheduled copy) has no doses from EndedOn onwards.
         if (medicine.EndedOn.HasValue && date >= medicine.EndedOn.Value)
             return false;
+        // The schedule version in force that day decides times and frequency.
+        var version = ScheduleVersions.On(medicine, date);
+        if (version is null)
+            return false;
+        // Course length and one-off doses count from the medicine's start; the frequency
+        // pattern counts from the start of the schedule version.
         var daysSinceStart = date.DayNumber - medicine.StartDate.DayNumber;
         if (!medicine.IsRecurring && daysSinceStart != 0)
             return false;
         if (medicine.DurationType != "ongoing" && daysSinceStart >= DurationInDays(medicine))
             return false;
-        return medicine.FrequencyPattern switch
+        var anchor = version.ValidFrom < medicine.StartDate ? medicine.StartDate : version.ValidFrom;
+        var sinceAnchor = date.DayNumber - anchor.DayNumber;
+        return version.FrequencyPattern switch
         {
             "daily" => true,
-            "everyOtherDay" => daysSinceStart % 2 == 0,
-            "specificDays" => SpecificDays(medicine).Contains(date.DayOfWeek.ToString()[..3], StringComparer.OrdinalIgnoreCase),
-            "recurringCycle" when medicine.CycleUnit == "weeks" => daysSinceStart % (Math.Max(1, medicine.CycleEvery) * 7) == 0,
-            "recurringCycle" when medicine.CycleUnit == "months" => date.Day == medicine.StartDate.Day,
-            "recurringCycle" => daysSinceStart % Math.Max(1, medicine.CycleEvery) == 0,
+            "everyOtherDay" => sinceAnchor % 2 == 0,
+            "specificDays" => version.SpecificDays.Contains(date.DayOfWeek.ToString()[..3], StringComparer.OrdinalIgnoreCase),
+            "recurringCycle" when version.CycleUnit == "weeks" => sinceAnchor % (Math.Max(1, version.CycleEvery) * 7) == 0,
+            "recurringCycle" when version.CycleUnit == "months" => date.Day == anchor.Day,
+            "recurringCycle" => sinceAnchor % Math.Max(1, version.CycleEvery) == 0,
             _ => false
         };
     }
@@ -85,17 +93,21 @@ public static class DoseSchedule
         (JsonSerializer.Deserialize<List<string>>(medicine.TimesJson) ?? []).Distinct().ToList();
 
     /// <summary>
-    /// Dose times scheduled on a specific date: all times, except on the start date of a medicine
-    /// added (or rescheduled) part-way through that day, where times that had already passed are left out.
+    /// Dose times scheduled on a specific date, from the schedule version in force that day; on the
+    /// first day of a version that started part-way through the day, times that had already passed
+    /// are left out.
     /// </summary>
     /// <param name="medicine">The medicine.</param>
     /// <param name="date">The calendar date in the owner's time zone.</param>
     public static IReadOnlyList<string> TimesOn(Medicine medicine, DateOnly date)
     {
-        var times = Times(medicine);
-        if (date != medicine.StartDate || string.IsNullOrEmpty(medicine.FirstDoseTime))
+        var version = ScheduleVersions.On(medicine, date);
+        if (version is null)
+            return [];
+        var times = version.Times.Distinct().ToList();
+        if (date != version.ValidFrom || string.IsNullOrEmpty(version.FirstDoseTime))
             return times;
-        return times.Where(t => string.CompareOrdinal(t, medicine.FirstDoseTime) > 0).ToList();
+        return times.Where(t => string.CompareOrdinal(t, version.FirstDoseTime) > 0).ToList();
     }
 
     /// <summary>The owner's current local time as <c>HH:mm</c>.</summary>
@@ -150,7 +162,4 @@ public static class DoseSchedule
         return minutes < 690 ? "Morning" : minutes < 1020 ? "Noon" : minutes < 1260 ? "Evening" : "Night";
     }
 
-    /// <summary>Reads the weekday codes for "specificDays" medicines.</summary>
-    private static List<string> SpecificDays(Medicine medicine) =>
-        JsonSerializer.Deserialize<List<string>>(medicine.SpecificDaysJson) ?? [];
 }

@@ -117,8 +117,10 @@ END;
 $$;
 
 DROP TRIGGER IF EXISTS "TR_Users_NotificationSchedule" ON "Users";
+-- Only reminder-relevant columns: sign-ins update other columns (last login, failed
+-- attempts) and must not trigger a full reschedule.
 CREATE TRIGGER "TR_Users_NotificationSchedule"
-AFTER INSERT OR UPDATE OR DELETE ON "Users"
+AFTER INSERT OR DELETE OR UPDATE OF "TimeZoneId", "NotificationLeadMinutes", "NotificationRepeatMinutes", "FinalNotificationEnabled", "AlertMode", "IsDeleted" ON "Users"
 FOR EACH ROW EXECUTE FUNCTION "enqueue_notification_schedule_change"();
 
 DROP TRIGGER IF EXISTS "TR_Medicines_NotificationSchedule" ON "Medicines";
@@ -130,3 +132,28 @@ DROP TRIGGER IF EXISTS "TR_FamilyMembers_NotificationSchedule" ON "FamilyMembers
 CREATE TRIGGER "TR_FamilyMembers_NotificationSchedule"
 AFTER INSERT OR UPDATE OR DELETE ON "FamilyMembers"
 FOR EACH ROW EXECUTE FUNCTION "enqueue_notification_schedule_change"();
+
+-- Enterprise: reminders follow patient assignments and staff membership. The API creates
+-- these tables, so the triggers are added only once they exist.
+DO $enterprise$
+BEGIN
+    IF to_regclass('"PatientAssignments"') IS NOT NULL THEN
+        DROP TRIGGER IF EXISTS "TR_PatientAssignments_NotificationSchedule" ON "PatientAssignments";
+        CREATE TRIGGER "TR_PatientAssignments_NotificationSchedule"
+        AFTER INSERT OR UPDATE OR DELETE ON "PatientAssignments"
+        FOR EACH ROW EXECUTE FUNCTION "enqueue_notification_schedule_change"();
+    END IF;
+    IF to_regclass('"OrgMembers"') IS NOT NULL THEN
+        DROP TRIGGER IF EXISTS "TR_OrgMembers_NotificationSchedule" ON "OrgMembers";
+        CREATE TRIGGER "TR_OrgMembers_NotificationSchedule"
+        AFTER INSERT OR UPDATE OR DELETE ON "OrgMembers"
+        FOR EACH ROW EXECUTE FUNCTION "enqueue_notification_schedule_change"();
+    END IF;
+    DROP TRIGGER IF EXISTS "TR_Patients_NotificationSchedule" ON "Patients";
+    IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'Patients' AND column_name = 'IsArchived') THEN
+        CREATE TRIGGER "TR_Patients_NotificationSchedule"
+        AFTER UPDATE OF "LinkedUserId", "IsArchived", "OrganizationId" ON "Patients"
+        FOR EACH ROW EXECUTE FUNCTION "enqueue_notification_schedule_change"();
+    END IF;
+END
+$enterprise$;

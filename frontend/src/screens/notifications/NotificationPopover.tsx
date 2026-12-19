@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { Bell, Check, CheckCheck, ChevronRight, X } from "lucide-react";
+import { Bell, Check, CheckCheck, ChevronRight, X, CheckCircle2 } from "lucide-react";
 import type { Notification, Patient } from "../../api";
 import { parseNotificationData } from "../../lib/notifications";
 import { useDismiss } from "../../hooks/useDismiss";
@@ -88,21 +88,31 @@ export function NotificationPopover({
               patients.find((p) => p.id === data.patientId)?.name || data.patientName;
             return (
               <div
-                className={
-                  n.isRead ? "notification-popover-item" : "notification-popover-item unread"
-                }
+                className={[
+                  "notification-popover-item",
+                  n.isRead ? "" : "unread",
+                  n.resolvedAt ? "is-resolved" : "",
+                ]
+                  .join(" ")
+                  .trim()}
                 key={n.id}
               >
                 <button
                   className="notification-open-btn"
                   onClick={() => onSelect(n)}
-                  aria-label={`${n.isRead ? "" : "Unread: "}${n.title}. View details`}
+                  aria-label={`${n.resolvedAt ? "Resolved: " : n.isRead ? "" : "Unread: "}${n.title}. View details`}
                 >
                   <span className={`notification-type type-${n.type}`} aria-hidden="true" />
                   <span className="notification-copy">
                     <b>{n.title}</b>
                     {patientName && <strong className="notification-patient">{patientName}</strong>}
                     <span className="notification-message">{n.message}</span>
+                    {n.resolvedAt && (
+                      <span className="notification-resolved">
+                        <CheckCircle2 size={13} aria-hidden="true" />
+                        Resolved{n.resolvedReason ? ` · ${n.resolvedReason}` : ""}
+                      </span>
+                    )}
                     <small>{new Date(n.createdAt).toLocaleString()}</small>
                   </span>
                   <ChevronRight size={16} aria-hidden="true" />

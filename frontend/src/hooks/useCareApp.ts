@@ -25,9 +25,34 @@ import type { DoseAction } from "../components/DoseRow";
 import { useHashRoute } from "./useHashRoute";
 import { Capacitor } from "@capacitor/core";
 import { useToast } from "./useToast";
+import { configureDoseWindow } from "../lib/doseWindow";
 
 /** Top-level screens outside the signed-in hub. */
-export type Screen = "landing" | "login" | "forgot" | "reset" | "role" | "patient" | "hub";
+export type Screen =
+  | "landing"
+  | "login"
+  | "forgot"
+  | "reset"
+  | "role"
+  | "patient"
+  | "hub"
+  | "enterprise-login"
+  | "enterprise";
+
+/** Individual (families) or Enterprise (organisations) workspace. */
+export type Workspace = "individual" | "enterprise";
+const WORKSPACE_KEY = "tended.workspace";
+const RETURN_KEY = "tended.returnTo";
+/** True when the address is the Enterprise page (`#/enterprise…`). */
+const isEnterpriseHash = () => /^#\/enterprise/.test(window.location.hash);
+const readWorkspace = (): Workspace => {
+  if (isEnterpriseHash()) return "enterprise";
+  try {
+    return localStorage.getItem(WORKSPACE_KEY) === "enterprise" ? "enterprise" : "individual";
+  } catch {
+    return "individual";
+  }
+};
 
 /** Placeholder used when the user has no patient yet, or when adding a new one. */
 export const emptyPatient = (overrides: Partial<Patient> = {}): Patient => ({
@@ -60,10 +85,15 @@ export function useCareApp() {
   const [screen, setScreen] = useState<Screen>(
     new URLSearchParams(window.location.search).has("reset")
       ? "reset"
-      : Capacitor.isNativePlatform()
-        ? "login"
-        : "landing",
+      : isEnterpriseHash()
+        ? "enterprise-login"
+        : Capacitor.isNativePlatform()
+          ? "login"
+          : "landing",
   );
+  // Which workspace a signed-in user is in; kept across visits on this device.
+  const [workspace, setWorkspaceState] = useState<Workspace>(readWorkspace);
+  const workspaceRef = useRef<Workspace>(workspace);
   const [authMode, setAuthMode] = useState<"signin" | "signup">("signin");
   const [planLoading, setPlanLoading] = useState(false);
   /** Id of the medicine just added or rescheduled, so its card can animate in. */
@@ -111,14 +141,31 @@ export function useCareApp() {
   }, []);
 
   /**
+   * Ends an expired session with a clear message and the right sign-in page, remembering where
+   * the user was so they return there after signing in (UI-13).
+   */
+  const signedOut = useCallback(() => {
+    try {
+      sessionStorage.setItem(RETURN_KEY, window.location.hash);
+    } catch {
+      // ignore
+    }
+    const enterprise = workspaceRef.current === "enterprise";
+    resetSession();
+    if (enterprise) window.location.hash = "/enterprise";
+    setScreen(enterprise ? "enterprise-login" : "login");
+    flash("You've been signed out. Please log in again.", true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [resetSession]);
+
+  /**
    * Reports an error; a 401 means the session expired, so the user is signed out.
    * @param e - Caught error.
    */
   const fail = useCallback(
     (e: unknown) => {
       if (e instanceof ApiError && e.status === 401) {
-        resetSession();
-        flash("Your session expired. Please log in again.", true);
+        signedOut();
         return;
       }
       flash(err(e), true);
@@ -189,17 +236,22 @@ export function useCareApp() {
       setSelectedDate(day);
       setWizard(false);
       setEditing(null);
-      setScreen("hub");
+      setScreen(workspaceRef.current === "enterprise" ? "enterprise" : "hub");
+      // Take/Skip buttons follow the server's dose window.
+      api
+        .doseWindow()
+        .then((w) => configureDoseWindow(w.earlyMinutes, w.windowHours))
+        .catch(() => {});
       await applyDeepLinkAction(params);
     },
     [applyDeepLinkAction],
   );
 
-  // Restore an existing session on first load.
+  // Restore an existing session on first load; an expired one says so and offers sign-in.
   useEffect(() => {
     if (!tokenStore.get()) return setLoading(false);
     loadSession()
-      .catch(() => resetSession())
+      .catch((e) => (e instanceof ApiError && e.status === 401 ? signedOut() : resetSession()))
       .finally(() => setLoading(false));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -317,8 +369,23 @@ export function useCareApp() {
     setLoading(true);
     tokenStore.set(r.token);
     try {
+      if (workspaceRef.current === "enterprise" && screen !== "enterprise-login") {
+        workspaceRef.current = "individual";
+        setWorkspaceState("individual");
+      }
       await loadSession(r.user);
-      setTab("today");
+      // Back to where an expired session left off, otherwise Today.
+      let back = "";
+      try {
+        back = sessionStorage.getItem(RETURN_KEY) || "";
+        sessionStorage.removeItem(RETURN_KEY);
+      } catch {
+        // ignore
+      }
+      const backTab = back.replace(/^#\/?/, "") as HubTab;
+      if (workspaceRef.current === "enterprise") {
+        if (!isEnterpriseHash()) window.location.hash = "/enterprise";
+      } else setTab(HUB_TABS.includes(backTab) ? backTab : "today");
       if (isRegister && !r.user.isLinkedPatient) setScreen("role");
     } catch (e) {
       resetSession();
@@ -338,10 +405,65 @@ export function useCareApp() {
     window.scrollTo({ top: 0 });
   };
 
-  /** Signs out and returns to the landing page. */
+  /** Signs out and returns to the landing page (or the Enterprise sign-in page). */
   const signOut = () => {
+    const enterprise = workspaceRef.current === "enterprise";
     resetSession();
-    window.location.hash = "";
+    window.location.hash = enterprise ? "/enterprise" : "";
+    if (enterprise) setScreen("enterprise-login");
+  };
+
+  /**
+   * Switches between the Individual app and the Enterprise workspace.
+   * @param next - Workspace to open.
+   */
+  const setWorkspace = (next: Workspace) => {
+    workspaceRef.current = next;
+    setWorkspaceState(next);
+    try {
+      localStorage.setItem(WORKSPACE_KEY, next);
+    } catch {
+      // ignore
+    }
+    if (next === "enterprise") {
+      window.location.hash = "/enterprise";
+      setScreen(user ? "enterprise" : "enterprise-login");
+    } else {
+      setScreen(user ? "hub" : "login");
+      setTab("today");
+    }
+  };
+
+  /** Opens the Enterprise sign-in page (no sign-up there). */
+  const openEnterpriseLogin = () => {
+    workspaceRef.current = "enterprise";
+    setWorkspaceState("enterprise");
+    window.location.hash = "/enterprise";
+    setScreen("enterprise-login");
+    window.scrollTo({ top: 0 });
+  };
+
+  /** Refreshes the signed-in user (organisations, flags). */
+  const refreshUser = async () => {
+    const u = await api.me();
+    setUser(u);
+    return u;
+  };
+
+  /**
+   * Starts the user's own individual profile (for accounts linked to a record someone else
+   * manages): shared records stay read-only, everything else becomes available.
+   */
+  const startIndividualProfile = async () => {
+    try {
+      const u = await api.startIndividualProfile();
+      setUser(u);
+      workspaceRef.current = "individual";
+      setWorkspaceState("individual");
+      startAddPatient(true);
+    } catch (e) {
+      fail(e);
+    }
   };
 
   /**
@@ -505,7 +627,7 @@ export function useCareApp() {
       setJustChangedMedicine(updated.id);
       // The server starts the new times later when today's dose was already recorded.
       flash(
-        updated.startDate > effectiveDate
+        (updated.scheduleValidFrom || updated.startDate) > effectiveDate
           ? `Today's ${m.name} dose stays as it was. The new times start ${longDate(updated.startDate)}.`
           : `${m.name} rescheduled from ${dateLabel(effectiveDate)}`,
       );
@@ -762,7 +884,10 @@ export function useCareApp() {
   };
 
   /** Linked patients see everything but can't change anything. */
-  const readOnly = !!user?.isLinkedPatient;
+  // Linked patient logins see their shared record read-only. Once they start their own
+  // individual profile, only the shared records stay read-only.
+  const readOnly =
+    !!user?.isLinkedPatient && (!user.individualProfile || !!patient?.isMyPatientProfile);
 
   /**
    * Whether the signed-in user may take/skip/undo doses for a patient: caregivers always; linked
@@ -783,6 +908,11 @@ export function useCareApp() {
     setScreen,
     authMode,
     openAuth,
+    openEnterpriseLogin,
+    workspace,
+    setWorkspace,
+    refreshUser,
+    startIndividualProfile,
     planLoading,
     tab,
     setTab,

@@ -61,6 +61,11 @@ type medicine struct {
 	StartDate                        time.Time
 	IsRecurring                      bool
 	PauseStart, PauseEnd             sql.NullTime
+	// Versioned schedules (see Domain/ScheduleVersion.cs in the API): the current version starts
+	// on ScheduleValidFrom (or StartDate); earlier versions are in ScheduleHistory (JSON).
+	EndedOn, ScheduleValidFrom sql.NullTime
+	ScheduleHistory            string
+	FirstDoseTime              sql.NullString
 }
 
 func (s *Scheduler) Tick(ctx context.Context) error {
@@ -112,21 +117,32 @@ SELECT m."Id", m."PatientId", m."Name", p."Name",
        m."FrequencyPattern", m."SpecificDaysJson", m."TimesJson",
        m."CycleEvery", m."CycleUnit", m."DurationType", m."DurationValue",
        m."DurationUnit", m."StartDate", m."SupplyCount", m."RefillThreshold",
-       m."IsRecurring", m."PauseStartDate", m."PauseEndDate"
+       m."IsRecurring", m."PauseStartDate", m."PauseEndDate",
+       m."EndedOn", m."ScheduleValidFrom", COALESCE(m."ScheduleHistoryJson", '[]'), m."FirstDoseTime"
 FROM "Medicines" m
 JOIN "Patients" p ON p."Id" = m."PatientId"
-WHERE p."UserId" = $1
-   OR p."UserId" IN (
-      SELECT fm2."UserId" FROM "FamilyMembers" fm1
-      JOIN "FamilyMembers" fm2 ON fm1."FamilyId" = fm2."FamilyId"
-      WHERE fm1."UserId" = $1 AND fm1."Status" = 'approved' AND fm2."Status" = 'approved'
+WHERE NOT COALESCE(p."IsArchived", false) AND (
+      -- Individual patients: the owner and their approved family.
+      (p."OrganizationId" IS NULL AND (p."UserId" = $1
+       OR p."UserId" IN (
+          SELECT fm2."UserId" FROM "FamilyMembers" fm1
+          JOIN "FamilyMembers" fm2 ON fm1."FamilyId" = fm2."FamilyId"
+          WHERE fm1."UserId" = $1 AND fm1."Status" = 'approved' AND fm2."Status" = 'approved'
+       )))
+      -- The patient's own login.
+      OR p."LinkedUserId" = $1
+      -- Organisation patients assigned to this staff member.
+      OR p."Id" IN (
+          SELECT pa."PatientId" FROM "PatientAssignments" pa
+          JOIN "OrgMembers" om ON om."OrganizationId" = pa."OrganizationId" AND om."UserId" = pa."UserId" AND om."Status" = 'active'
+          WHERE pa."UserId" = $1 AND pa."RemovedAt" IS NULL)
    )`, userID)
 	if err != nil { return nil, fmt.Errorf("query medicines: %w", err) }
 	defer rows.Close()
 	var result []medicine
 	for rows.Next() {
 		var m medicine
-		if err := rows.Scan(&m.ID, &m.PatientID, &m.Name, &m.PatientName, &m.Frequency, &m.SpecificDays, &m.Times, &m.CycleEvery, &m.CycleUnit, &m.DurationType, &m.DurationValue, &m.DurationUnit, &m.StartDate, &m.Supply, &m.RefillThreshold, &m.IsRecurring, &m.PauseStart, &m.PauseEnd); err != nil { return nil, err }
+		if err := rows.Scan(&m.ID, &m.PatientID, &m.Name, &m.PatientName, &m.Frequency, &m.SpecificDays, &m.Times, &m.CycleEvery, &m.CycleUnit, &m.DurationType, &m.DurationValue, &m.DurationUnit, &m.StartDate, &m.Supply, &m.RefillThreshold, &m.IsRecurring, &m.PauseStart, &m.PauseEnd, &m.EndedOn, &m.ScheduleValidFrom, &m.ScheduleHistory, &m.FirstDoseTime); err != nil { return nil, err }
 		result = append(result, m)
 	}
 	return result, rows.Err()
@@ -139,9 +155,7 @@ func (s *Scheduler) processMedicine(ctx context.Context, u user, m medicine, tod
 		}
 	}
 	if !occurs(m, today) { return nil }
-	var times []string
-	if err := json.Unmarshal([]byte(m.Times), &times); err != nil { return fmt.Errorf("parse medicine times: %w", err) }
-	for _, raw := range times {
+	for _, raw := range timesOn(m, today) {
 		parsed, err := time.Parse("15:04", raw)
 		if err != nil { continue }
 		scheduled := time.Date(today.Year(), today.Month(), today.Day(), parsed.Hour(), parsed.Minute(), 0, 0, loc)
@@ -269,6 +283,58 @@ VALUES (gen_random_uuid(),$1,$2,$3,$4,$5,false,now())`, userID, kind, title, bod
 	return err
 }
 
+// scheduleVersion is one version of a medicine's schedule, valid from ValidFrom until (not
+// including) ValidTo. JSON names match the API's ScheduleHistoryJson.
+type scheduleVersion struct {
+	ValidFrom        string   `json:"validFrom"`
+	ValidTo          *string  `json:"validTo"`
+	Times            []string `json:"times"`
+	FrequencyPattern string   `json:"frequencyPattern"`
+	SpecificDays     []string `json:"specificDays"`
+	CycleEvery       int      `json:"cycleEvery"`
+	CycleUnit        string   `json:"cycleUnit"`
+	FirstDoseTime    *string  `json:"firstDoseTime"`
+}
+
+// currentVersion is the open-ended version stored in the medicine's own columns.
+func currentVersion(m medicine) scheduleVersion {
+	from := dateOnly(m.StartDate)
+	if m.ScheduleValidFrom.Valid {
+		from = dateOnly(m.ScheduleValidFrom.Time)
+	}
+	v := scheduleVersion{ValidFrom: from.Format("2006-01-02"), FrequencyPattern: m.Frequency, CycleEvery: m.CycleEvery, CycleUnit: m.CycleUnit}
+	_ = json.Unmarshal([]byte(m.Times), &v.Times)
+	_ = json.Unmarshal([]byte(m.SpecificDays), &v.SpecificDays)
+	if m.FirstDoseTime.Valid && m.FirstDoseTime.String != "" {
+		ft := m.FirstDoseTime.String
+		v.FirstDoseTime = &ft
+	}
+	return v
+}
+
+// scheduleOn returns the schedule version in force on a day, or nil when none covers it.
+func scheduleOn(m medicine, day time.Time) *scheduleVersion {
+	current := currentVersion(m)
+	key := dateOnly(day).Format("2006-01-02")
+	if key >= current.ValidFrom {
+		return &current
+	}
+	var past []scheduleVersion
+	if m.ScheduleHistory != "" {
+		_ = json.Unmarshal([]byte(m.ScheduleHistory), &past)
+	}
+	if len(past) == 0 {
+		return &current
+	}
+	for i := range past {
+		v := past[i]
+		if key >= v.ValidFrom && (v.ValidTo == nil || key < *v.ValidTo) {
+			return &v
+		}
+	}
+	return nil
+}
+
 func occurs(m medicine, day time.Time) bool {
 	start := dateOnly(m.StartDate)
 	current := dateOnly(day)
@@ -277,6 +343,10 @@ func occurs(m medicine, day time.Time) bool {
 		pauseStart := dateOnly(m.PauseStart.Time)
 		if !current.Before(pauseStart) && (!m.PauseEnd.Valid || !current.After(dateOnly(m.PauseEnd.Time))) { return false }
 	}
+	// A stopped medicine (or a legacy rescheduled copy) has no doses from EndedOn onwards.
+	if m.EndedOn.Valid && !current.Before(dateOnly(m.EndedOn.Time)) { return false }
+	v := scheduleOn(m, day)
+	if v == nil { return false }
 	diff := int(current.Sub(start).Hours() / 24)
 	if !m.IsRecurring && diff != 0 { return false }
 	if m.DurationType != "ongoing" {
@@ -284,23 +354,38 @@ func occurs(m medicine, day time.Time) bool {
 		switch strings.ToLower(m.DurationUnit) { case "weeks": duration *= 7; case "months": duration *= 30 }
 		if diff >= duration { return false }
 	}
-	switch m.Frequency {
+	// The frequency pattern counts from the start of the schedule version.
+	anchor := start
+	if a, err := time.Parse("2006-01-02", v.ValidFrom); err == nil && a.After(start) {
+		anchor = a
+	}
+	since := int(current.Sub(anchor).Hours() / 24)
+	switch v.FrequencyPattern {
 	case "daily": return true
-	case "everyOtherDay": return diff%2 == 0
+	case "everyOtherDay": return since%2 == 0
 	case "specificDays":
-		var days []string
-		_ = json.Unmarshal([]byte(m.SpecificDays), &days)
-		for _, d := range days { if strings.EqualFold(d, current.Weekday().String()[:3]) { return true } }
+		for _, d := range v.SpecificDays { if strings.EqualFold(d, current.Weekday().String()[:3]) { return true } }
 		return false
 	case "recurringCycle":
-		cycle := max(1, m.CycleEvery)
-		switch m.CycleUnit {
-		case "weeks": return diff%(cycle*7) == 0
-		case "months": return current.Day() == start.Day()
-		default: return diff%cycle == 0
+		cycle := max(1, v.CycleEvery)
+		switch v.CycleUnit {
+		case "weeks": return since%(cycle*7) == 0
+		case "months": return current.Day() == anchor.Day()
+		default: return since%cycle == 0
 		}
 	default: return false
 	}
+}
+
+// timesOn returns the dose times on a day from the version in force; on the first day of a
+// version that started part-way through the day, times that had already passed are left out.
+func timesOn(m medicine, day time.Time) []string {
+	v := scheduleOn(m, day)
+	if v == nil { return nil }
+	if v.FirstDoseTime == nil || dateOnly(day).Format("2006-01-02") != v.ValidFrom { return v.Times }
+	var out []string
+	for _, t := range v.Times { if t > *v.FirstDoseTime { out = append(out, t) } }
+	return out
 }
 
 func dateOnly(t time.Time) time.Time {

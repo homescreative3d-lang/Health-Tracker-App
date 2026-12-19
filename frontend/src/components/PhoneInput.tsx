@@ -61,7 +61,7 @@ export function PhoneInput({ value, onChange, label = "Phone number" }: PhoneInp
   };
   const invalid = !!value && !phoneValid(value);
   return (
-    <div className="field">
+    <div className={invalid ? "field has-error" : "field"}>
       <span className="field-label">
         {label} <em>optional</em>
       </span>
@@ -84,6 +84,7 @@ export function PhoneInput({ value, onChange, label = "Phone number" }: PhoneInp
         </select>
         <input
           className={invalid ? "input invalid" : "input"}
+          aria-invalid={invalid || undefined}
           type="tel"
           inputMode="tel"
           autoComplete="tel-national"
@@ -97,7 +98,9 @@ export function PhoneInput({ value, onChange, label = "Phone number" }: PhoneInp
         />
       </div>
       {invalid && (
-        <small className="field-error">Enter a valid number for the selected country code.</small>
+        <small className="field-error" role="alert">
+          Enter a valid number for the selected country code.
+        </small>
       )}
     </div>
   );

@@ -141,6 +141,8 @@ const KIND: Record<RefillEntry["kind"], string> = {
   opening: "Opening stock",
   refill: "Refill",
   adjustment: "Correction",
+  dose_taken: "Dose taken",
+  dose_undone: "Dose undone",
 };
 
 /** The full stock trail of a medicine since its first fill. */

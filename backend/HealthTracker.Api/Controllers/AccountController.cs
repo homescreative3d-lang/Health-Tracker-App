@@ -16,6 +16,24 @@ public class AccountController(AppDbContext db, INeonObjectStorage storage, IAut
     Guid U => CurrentUserId;
 
     /// <summary>
+    /// Starts the caller's own individual profile. Accounts linked to a record someone else
+    /// manages (for example created by an organisation) are view-only until then; afterwards they
+    /// can use every individual feature, while the linked records stay read-only.
+    /// </summary>
+    /// <response code="200">The updated user.</response>
+    [HttpPost("individual-profile")]
+    [ProducesResponseType<UserResponse>(StatusCodes.Status200OK)]
+    public async Task<IActionResult> StartIndividualProfile()
+    {
+        var u = await db.Users.FindAsync(CurrentUserId);
+        if (u is null)
+            return Unauthorized();
+        u.IndividualProfile = true;
+        await db.SaveChangesAsync();
+        return Ok(await auth.ToResponse(u));
+    }
+
+    /// <summary>
     /// Updates display name, phone (with country code) and profile photo.
     /// </summary>
     /// <param name="r">

@@ -157,3 +157,22 @@ export function isPausedOn(
     !!m.pauseStartDate && m.pauseStartDate <= date && (!m.pauseEndDate || m.pauseEndDate >= date)
   );
 }
+
+/**
+ * The schedule version in force on a date (falls back to the medicine's current times).
+ * @param m - Medicine with its `scheduleHistory`.
+ * @param date - `YYYY-MM-DD`; defaults to today.
+ */
+export function scheduleOn(
+  m: {
+    times: string[];
+    scheduleHistory?: { validFrom: string; validTo?: string | null; times: string[] }[] | null;
+  },
+  date = today(),
+): { validFrom?: string; validTo?: string | null; times: string[] } {
+  const versions = m.scheduleHistory ?? [];
+  return (
+    versions.find((v) => v.validFrom <= date && (!v.validTo || date < v.validTo)) ??
+    versions[0] ?? { times: m.times }
+  );
+}

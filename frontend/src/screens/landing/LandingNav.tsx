@@ -6,6 +6,7 @@ const LINKS = [
   { href: "#features", label: "Features" },
   { href: "#how", label: "How it works" },
   { href: "#try", label: "Try it" },
+  { href: "#enterprise", label: "Enterprise" },
   { href: "#new", label: "What's new" },
   { href: "#faq", label: "FAQ" },
 ];
@@ -14,7 +15,16 @@ const LINKS = [
  * Sticky landing navbar with section links and Log in / Sign up. Gains a shadow after
  * scrolling; collapses into a slide-down menu on phones.
  */
-export function LandingNav({ onLogin, onSignup }: { onLogin: () => void; onSignup: () => void }) {
+export function LandingNav({
+  onLogin,
+  onSignup,
+  onEnterprise,
+}: {
+  onLogin: () => void;
+  onSignup: () => void;
+  /** Opens the Enterprise sign-in page. */
+  onEnterprise?: () => void;
+}) {
   const [scrolled, setScrolled] = useState(false);
   const [menu, setMenu] = useState(false);
 
@@ -50,6 +60,11 @@ export function LandingNav({ onLogin, onSignup }: { onLogin: () => void; onSignu
             </button>
           ))}
           <div className="landing-links-auth">
+            {onEnterprise && (
+              <button className="btn ghost full" onClick={onEnterprise}>
+                Enterprise sign-in
+              </button>
+            )}
             <button className="btn soft full" onClick={onLogin}>
               Log in
             </button>
@@ -59,6 +74,11 @@ export function LandingNav({ onLogin, onSignup }: { onLogin: () => void; onSignu
           </div>
         </nav>
         <div className="landing-nav-actions">
+          {onEnterprise && (
+            <button className="btn ghost enterprise-link" onClick={onEnterprise}>
+              Enterprise
+            </button>
+          )}
           <button className="btn ghost" onClick={onLogin}>
             Log in
           </button>

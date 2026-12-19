@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	_ "embed"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"time"
 
@@ -213,11 +214,7 @@ func (s *Scheduler) reconcileJobs(ctx context.Context) error {
 				if !occurs(m, day) {
 					continue
 				}
-				var times []string
-				if err := json.Unmarshal([]byte(m.Times), &times); err != nil {
-					return fmt.Errorf("parse times for medicine %s: %w", m.ID, err)
-				}
-				for _, raw := range times {
+				for _, raw := range timesOn(m, day) {
 					parsed, err := time.Parse("15:04", raw)
 					if err != nil {
 						continue
@@ -358,6 +355,10 @@ func (s *Scheduler) executeJob(ctx context.Context, job notificationJob) error {
 	if job.DoseEventID.Valid {
 		var status string
 		if err := s.db.QueryRowContext(ctx, `SELECT "Status" FROM "DoseEvents" WHERE "Id"=$1`, job.DoseEventID.String).Scan(&status); err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				// The dose was removed (schedule changed): nothing to send, don't retry.
+				return nil
+			}
 			return err
 		}
 		if status == "taken" || status == "skipped" || status == "rescheduled" {

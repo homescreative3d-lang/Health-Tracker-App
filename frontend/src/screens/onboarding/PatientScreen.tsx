@@ -9,6 +9,8 @@ import { ConditionPicker } from "../../components/ConditionPicker";
 import { Field } from "../../components/Field";
 import { ImagePickerButtons } from "../../components/ImagePickerButtons";
 import { InlineError } from "../../components/InlineError";
+import { FieldError, focusFirstInvalid } from "../../components/FieldError";
+import { phoneValid } from "../../components/PhoneInput";
 
 type PatientScreenProps = {
   /** Patient being created (empty id) or completed during onboarding. */
@@ -25,22 +27,39 @@ type PatientScreenProps = {
 export function PatientScreen({ patient, role, onBack, onSave }: PatientScreenProps) {
   const [p, setP] = useState<Patient>({ ...patient, conditions: patient.conditions || [] });
   const [error, setError] = useState("");
+  // Field → message from the last Save; each clears as soon as that field changes (UI-03).
+  const [fieldErrors, setFieldErrors] = useState<
+    Partial<Record<"relationship" | "name" | "dob" | "mobile", string>>
+  >({});
   const [busy, setBusy] = useState(false);
   const isSelf = role === "self";
 
-  /** Updates one field of the draft. */
-  const set = <K extends keyof Patient>(key: K, value: Patient[K]) =>
+  /** Updates one field of the draft and clears its message. */
+  const set = <K extends keyof Patient>(key: K, value: Patient[K]) => {
     setP((v) => ({ ...v, [key]: value }));
+    setFieldErrors((f) => (key in f ? { ...f, [key]: undefined } : f));
+  };
 
   /** Validates required fields and saves (busy state prevents duplicate patients). */
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     setError("");
     const name = p.name.trim();
-    if (name.length < 2) return setError("Enter a full name (at least 2 characters).");
-    if (name.length > 100) return setError("Name must be 100 characters or fewer.");
-    if (!isSelf && !p.relationship) return setError("Choose your relationship to the patient.");
-    if (p.dob && p.dob > today()) return setError("Date of birth can't be in the future.");
+    // Check every field at once; each message appears under its field and the first is focused.
+    const problems: typeof fieldErrors = {};
+    if (!isSelf && !p.relationship)
+      problems.relationship = "Choose how you're related to them, for example Mother.";
+    if (name.length < 2) problems.name = "Enter their full name, for example Kamala Sharma.";
+    else if (name.length > 100) problems.name = "Keep the name to 100 characters or fewer.";
+    if (p.dob && p.dob > today()) problems.dob = "The date of birth can't be in the future.";
+    if (p.mobile && !phoneValid(p.mobile.replace(/[\s-]/g, "")))
+      problems.mobile =
+        "Enter the mobile number with its country code, for example +91 98765 43210.";
+    setFieldErrors(problems);
+    if (Object.values(problems).some(Boolean)) {
+      requestAnimationFrame(() => focusFirstInvalid(document.querySelector(".setup-card")));
+      return;
+    }
     setBusy(true);
     try {
       await onSave({
@@ -77,7 +96,7 @@ export function PatientScreen({ patient, role, onBack, onSave }: PatientScreenPr
       </p>
 
       {!isSelf && (
-        <fieldset className="field">
+        <fieldset className={fieldErrors.relationship ? "field has-error" : "field"}>
           <legend className="field-label">
             Your relationship to them <em>required</em>
           </legend>
@@ -94,6 +113,7 @@ export function PatientScreen({ patient, role, onBack, onSave }: PatientScreenPr
               </button>
             ))}
           </div>
+          {fieldErrors.relationship && <FieldError>{fieldErrors.relationship}</FieldError>}
         </fieldset>
       )}
 
@@ -108,7 +128,12 @@ export function PatientScreen({ patient, role, onBack, onSave }: PatientScreenPr
       </div>
 
       <div className="form-grid">
-        <Field label={isSelf ? "Your full name" : "Their full name"} full>
+        <Field
+          label={isSelf ? "Your full name" : "Their full name"}
+          full
+          required
+          error={fieldErrors.name}
+        >
           <input
             className="input"
             value={p.name}
@@ -118,7 +143,7 @@ export function PatientScreen({ patient, role, onBack, onSave }: PatientScreenPr
             required
           />
         </Field>
-        <Field label="Date of birth" hint="optional">
+        <Field label="Date of birth" hint="optional" error={fieldErrors.dob}>
           <input
             className="input"
             type="date"
@@ -127,7 +152,7 @@ export function PatientScreen({ patient, role, onBack, onSave }: PatientScreenPr
             onChange={(e) => set("dob", e.target.value)}
           />
         </Field>
-        <Field label="Mobile number" hint="optional">
+        <Field label="Mobile number" hint="optional" error={fieldErrors.mobile}>
           <input
             className="input"
             type="tel"

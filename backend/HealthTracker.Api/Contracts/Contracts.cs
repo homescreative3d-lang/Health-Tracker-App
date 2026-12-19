@@ -2,11 +2,17 @@ namespace HealthTracker.Api.Contracts;
 /// <summary>Registration payload.</summary>
 public record RegisterRequest(string Email, string Password, string DisplayName, string? Phone = null, string? TimeZoneId = null);
 /// <summary>Sign-in credentials.</summary>
+/// <summary>Sign-in with an email address or a mobile number (<c>Email</c> holds either).</summary>
 public record LoginRequest(string Email, string Password);
+/// <summary>First sign-in of an account an organisation created: the one-time setup code and the new password.</summary>
+public record FirstLoginRequest(string Identifier, string SetupCode, string NewPassword);
+/// <summary>An organisation the user belongs to, with their role there.</summary>
+public record OrgMembershipResponse(Guid Id, string Name, string Role);
 /// <summary>Signed-in session: the user and a JWT bearer token (8 hours).</summary>
 public record AuthResponse(UserResponse User, string Token);
 /// <summary>Public user profile; <c>ProfileImageUrl</c> is a signed URL valid for one hour.</summary>
-public record UserResponse(Guid Id, string Email, string DisplayName, string TimeZoneId = "Asia/Kolkata", string? ProfileImageUrl = null, string Phone = "", bool IsLinkedPatient = false, List<Guid>? LinkedPatientIds = null, bool CanMarkOwnDoses = false);
+public record UserResponse(Guid Id, string Email, string DisplayName, string TimeZoneId = "Asia/Kolkata", string? ProfileImageUrl = null, string Phone = "", bool IsLinkedPatient = false, List<Guid>? LinkedPatientIds = null, bool CanMarkOwnDoses = false,
+    bool EnterpriseAccess = false, List<OrgMembershipResponse>? Organizations = null, bool IndividualProfile = false, string? CreatedByOrganization = null, List<Guid>? OrgPatientIds = null);
 /// <summary>An attachment: send <c>DataUrl</c> to upload a new file, or <c>Key</c> to keep an existing one.</summary>
 public record PatientAttachmentRequest(string Name, string MimeType, string? DataUrl = null, string? Key = null);
 /// <summary>Patient create/update payload. Images are base64 data URLs (new), storage keys (keep) or empty (remove).</summary>
@@ -14,7 +20,9 @@ public record PatientRequest(string Name, string? Dob, List<string> Conditions, 
 /// <summary>Medicine create/update payload. Dates are <c>YYYY-MM-DD</c>; times are <c>HH:mm</c>.</summary>
 public record MedicineRequest(string Name, string Strength, string Form, string Condition, string FrequencyPattern, List<string> SpecificDays, int CycleEvery, string CycleUnit, List<string> Times, string Liquid, bool WithFood, string StartDate, string DurationType, int DurationValue, string DurationUnit, int SupplyCount, int RefillThreshold, bool IsRecurring = true, string? DoseAmount = null, decimal? StockQuantity = null, string? PrescribedBy = null);
 /// <summary>A medicine with its schedule, supply and pause range.</summary>
-public record MedicineResponse(Guid Id, string PatientId, string PatientName, string Name, string Strength, string Form, string Condition, string FrequencyPattern, List<string> SpecificDays, int CycleEvery, string CycleUnit, List<string> Times, string Liquid, bool WithFood, string StartDate, string DurationType, int DurationValue, string DurationUnit, int SupplyCount, int RefillThreshold, bool IsRecurring, string? PauseStartDate, string? PauseEndDate, string? EndedOn = null, Guid? RescheduledFromId = null, List<string>? PreviousTimes = null, string DoseAmount = "", decimal StockQuantity = 0, string StockUnit = "", decimal PerDose = 1, int? DaysLeft = null, string? RunOutDate = null, string StockStatus = "ok", string PrescribedBy = "", DateTimeOffset? LastRefillAt = null);
+public record MedicineResponse(Guid Id, string PatientId, string PatientName, string Name, string Strength, string Form, string Condition, string FrequencyPattern, List<string> SpecificDays, int CycleEvery, string CycleUnit, List<string> Times, string Liquid, bool WithFood, string StartDate, string DurationType, int DurationValue, string DurationUnit, int SupplyCount, int RefillThreshold, bool IsRecurring, string? PauseStartDate, string? PauseEndDate, string? EndedOn = null, Guid? RescheduledFromId = null, List<string>? PreviousTimes = null, string DoseAmount = "", decimal StockQuantity = 0, string StockUnit = "", decimal PerDose = 1, int? DaysLeft = null, string? RunOutDate = null, string StockStatus = "ok", string PrescribedBy = "", DateTimeOffset? LastRefillAt = null, string? ScheduleValidFrom = null, List<ScheduleVersionResponse>? ScheduleHistory = null);
+/// <summary>One version of a medicine's schedule: times in force from <c>ValidFrom</c> until (not including) <c>ValidTo</c>; the reason it was changed.</summary>
+public record ScheduleVersionResponse(string ValidFrom, string? ValidTo, List<string> Times, string? ChangeReason);
 /// <summary>One dose for a day, with status and who actioned it.</summary>
 public record DoseResponse(Guid Id, Guid MedicineId, string PatientId, string PatientName, string MedName, string Strength, string Form, string Condition, string Time, string Liquid, bool WithFood, string Status, DateTimeOffset? TakenAt, string? SkipReason, string? RescheduleTo, Guid? ActionedByUserId, string? ActionedByName, string? RescheduleToTime = null, Guid? RescheduledFromId = null, string? RescheduledFromDate = null, string? RescheduledFromTime = null, string? Date = null, List<AuditEntryResponse>? History = null, string DoseAmount = "", bool IsVirtual = false);
 /// <summary>Reason for skipping a dose.</summary>

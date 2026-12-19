@@ -1,4 +1,17 @@
-import { ArrowRight, BellRing, Lock, PlayCircle, Sparkles } from "lucide-react";
+import {
+  ArrowRight,
+  BellRing,
+  Building2,
+  LifeBuoy,
+  Lock,
+  Mail,
+  MessageCircleQuestion,
+  PlayCircle,
+  Sparkles,
+  Stethoscope,
+  UserRoundCog,
+  UsersRound,
+} from "lucide-react";
 import { Brand } from "../../components/Brand";
 import { AudienceTabs } from "./AudienceTabs";
 import { Faq } from "./Faq";
@@ -14,7 +27,33 @@ type LandingScreenProps = {
   onLogin: () => void;
   /** Opens the auth screen on the Sign up tab. */
   onSignup: () => void;
+  /** Opens the Enterprise sign-in page. */
+  onEnterprise?: () => void;
 };
+
+/** Enterprise roles shown on the landing page. */
+const ENTERPRISE_ROLES = [
+  {
+    icon: Building2,
+    title: "Owner",
+    text: "Runs the organisation: everything, including staff and owners.",
+  },
+  {
+    icon: UserRoundCog,
+    title: "Manager",
+    text: "Adds staff and patients, assigns and removes care teams.",
+  },
+  {
+    icon: Stethoscope,
+    title: "Doctor",
+    text: "Prescriptions, medicines and records for assigned patients.",
+  },
+  {
+    icon: UsersRound,
+    title: "Caregiver",
+    text: "Sees and records doses for assigned patients, with reminders.",
+  },
+];
 
 /** Smooth-scrolls to a landing section by id. */
 const scrollTo = (id: string) =>
@@ -25,13 +64,13 @@ const scrollTo = (id: string) =>
  * a playable demo, how it works, audiences, reminders, privacy, FAQ and a final call to action.
  * Signed-in users skip straight to the app (the flow is unchanged).
  */
-export function LandingScreen({ onLogin, onSignup }: LandingScreenProps) {
+export function LandingScreen({ onLogin, onSignup, onEnterprise }: LandingScreenProps) {
   const how = useInView<HTMLOListElement>(0.3);
   const reminders = useInView<HTMLDivElement>(0.3);
 
   return (
     <div className="landing">
-      <LandingNav onLogin={onLogin} onSignup={onSignup} />
+      <LandingNav onLogin={onLogin} onSignup={onSignup} onEnterprise={onEnterprise} />
 
       <main id="main">
         {/* ---------- Hero ---------- */}
@@ -46,7 +85,7 @@ export function LandingScreen({ onLogin, onSignup }: LandingScreenProps) {
                   <i />
                   <i />
                 </span>
-                New: rescheduling log, medical timeline, patient view
+                New: Tended Enterprise for care homes, clinics and agencies
               </span>
               <h1>Every dose, every part of the day.</h1>
               <p className="hero-lead">
@@ -69,6 +108,15 @@ export function LandingScreen({ onLogin, onSignup }: LandingScreenProps) {
                 <button className="text-btn" onClick={onLogin}>
                   Log in
                 </button>
+                {onEnterprise && (
+                  <>
+                    {" "}
+                    · Care provider?{" "}
+                    <button className="text-btn" onClick={onEnterprise}>
+                      Enterprise sign-in
+                    </button>
+                  </>
+                )}
               </p>
             </div>
             <HeroCarousel slides={heroSlides} />
@@ -157,6 +205,67 @@ export function LandingScreen({ onLogin, onSignup }: LandingScreenProps) {
           </div>
         </section>
 
+        {/* ---------- Enterprise ---------- */}
+        <section
+          className="landing-section enterprise-section"
+          id="enterprise"
+          aria-labelledby="enterprise-title"
+        >
+          <div className="landing-wrap">
+            <div className="section-intro">
+              <span className="eyebrow">Tended Enterprise</span>
+              <h2 id="enterprise-title">For care homes, clinics and home-care agencies</h2>
+              <p>
+                One dashboard for every patient you look after, with every role in its place and
+                every change on the record.
+              </p>
+            </div>
+            <div className="enterprise-role-grid">
+              {ENTERPRISE_ROLES.map((r) => (
+                <article className="feature-card enterprise-role" key={r.title}>
+                  <r.icon size={26} aria-hidden="true" />
+                  <h3>{r.title}</h3>
+                  <p>{r.text}</p>
+                </article>
+              ))}
+            </div>
+            <div className="split enterprise-split">
+              <ul className="check-list">
+                <li>
+                  Organisation dashboard: today's doses, missed doses, low stock and patients
+                  without a care team
+                </li>
+                <li>
+                  Staff management: add people by email or Indian mobile number, change roles,
+                  remove access instantly
+                </li>
+                <li>
+                  No public sign-up: people you add get a one-time setup code and choose their own
+                  password
+                </li>
+                <li>
+                  Audit log of every prescription change and every time someone opens a patient's
+                  records
+                </li>
+                <li>Reminders go to the caregivers assigned to each patient</li>
+              </ul>
+              <div className="card enterprise-cta-card">
+                <Building2 size={28} aria-hidden="true" />
+                <h3>Already use Tended?</h3>
+                <p>
+                  Accounts that existed when Enterprise launched can sign in and create an
+                  organisation today. Staff and patients are added by their organisation.
+                </p>
+                {onEnterprise && (
+                  <button className="btn primary" onClick={onEnterprise}>
+                    Enterprise sign-in <ArrowRight size={16} aria-hidden="true" />
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+        </section>
+
         {/* ---------- Reminders ---------- */}
         <section className="landing-section" aria-labelledby="remind-title">
           <div className="landing-wrap split">
@@ -166,7 +275,8 @@ export function LandingScreen({ onLogin, onSignup }: LandingScreenProps) {
               <p>
                 Pick how many minutes before a dose the first reminder arrives and how often it
                 repeats. A final alert fires on time, and if a dose is still unmarked an hour later,
-                you'll know it was missed.
+                you'll know it was missed. Today also warns when a patient's reminders reach no
+                phone.
               </p>
               <ul className="check-list">
                 <li>Works on any phone or computer where you turn notifications on</li>
@@ -195,6 +305,43 @@ export function LandingScreen({ onLogin, onSignup }: LandingScreenProps) {
                   {i < 2 && <span className="notify-take">Take</span>}
                 </div>
               ))}
+            </div>
+          </div>
+        </section>
+
+        {/* ---------- Help ---------- */}
+        <section className="landing-section tinted" id="help" aria-labelledby="help-title">
+          <div className="landing-wrap">
+            <div className="section-intro">
+              <span className="eyebrow">Help & support</span>
+              <h2 id="help-title">Help is one tap away</h2>
+              <p>Open the help button in the corner of any screen, including this one.</p>
+            </div>
+            <div className="feature-grid help-grid">
+              <article className="feature-card">
+                <MessageCircleQuestion size={26} aria-hidden="true" />
+                <h3>Ask the help assistant</h3>
+                <p>
+                  Questions about reminders, rescheduling, family or Enterprise, answered from the
+                  Tended guide.
+                </p>
+              </article>
+              <article className="feature-card">
+                <Mail size={26} aria-hidden="true" />
+                <h3>Email support</h3>
+                <p>
+                  Write to us from the same panel. We reply to your account email, with a reference
+                  number.
+                </p>
+              </article>
+              <article className="feature-card">
+                <LifeBuoy size={26} aria-hidden="true" />
+                <h3>Never medical advice</h3>
+                <p>
+                  Questions about doses or interactions go to your doctor or pharmacist; we'll tell
+                  you so.
+                </p>
+              </article>
             </div>
           </div>
         </section>
@@ -289,6 +436,7 @@ export function LandingScreen({ onLogin, onSignup }: LandingScreenProps) {
             <button onClick={() => scrollTo("features")}>Features</button>
             <button onClick={() => scrollTo("try")}>Try it</button>
             <button onClick={() => scrollTo("faq")}>FAQ</button>
+            {onEnterprise && <button onClick={onEnterprise}>Enterprise sign-in</button>}
             <button onClick={onLogin}>Log in</button>
             <button onClick={onSignup}>Sign up</button>
           </nav>

@@ -20,6 +20,15 @@ import type {
   PrescriptionDraft,
   PushTestResult,
   User,
+  AccountCreated,
+  CareAssignment,
+  OrgDashboard,
+  OrgMember,
+  OrgPatient,
+  OrgPatientInput,
+  OrgRole,
+  Organization,
+  OrganizationInput,
 } from "./types";
 
 /** Appends `?patientId=` when a patient is selected. */
@@ -235,6 +244,86 @@ export const api = {
   respondFamilyInvite: (id: string, accept: boolean) =>
     request<{ status: string }>(`/family/invites/${id}/respond`, send("POST", { accept })),
 
+  // ---- Enterprise ----
+  /** First sign-in with a setup code given by an organisation; sets the password. */
+  firstLogin: (b: { identifier: string; setupCode: string; newPassword: string }) =>
+    request<AuthResult>("/auth/first-login", send("POST", b), false),
+  /** Starts the user's own individual profile (shared records stay read-only). */
+  startIndividualProfile: () => request<User>("/account/individual-profile", send("POST")),
+  /** The user's organisations and whether they may create one. */
+  getOrgs: () => request<{ canCreate: boolean; organizations: Organization[] }>("/orgs"),
+  createOrg: (b: OrganizationInput) => request<Organization>("/orgs", send("POST", b)),
+  updateOrg: (id: string, b: OrganizationInput) =>
+    request<Organization>(`/orgs/${id}`, send("PUT", b)),
+  deleteOrg: (id: string) => request<void>(`/orgs/${id}`, send("DELETE")),
+  orgDashboard: (id: string) => request<OrgDashboard>(`/orgs/${id}/dashboard`),
+  orgMembers: (id: string) => request<OrgMember[]>(`/orgs/${id}/members`),
+  addOrgMember: (
+    id: string,
+    b: { name: string; email?: string; mobile?: string; role: OrgRole; title?: string },
+  ) => request<AccountCreated>(`/orgs/${id}/members`, send("POST", b)),
+  updateOrgMember: (id: string, memberId: string, b: { role: OrgRole; title?: string }) =>
+    request<unknown>(`/orgs/${id}/members/${memberId}`, send("PUT", b)),
+  removeOrgMember: (id: string, memberId: string) =>
+    request<void>(`/orgs/${id}/members/${memberId}`, send("DELETE")),
+  memberSetupCode: (id: string, memberId: string) =>
+    request<AccountCreated>(`/orgs/${id}/members/${memberId}/setup-code`, send("POST")),
+  orgPatients: (id: string) => request<OrgPatient[]>(`/orgs/${id}/patients`),
+  orgPatient: (id: string, patientId: string) =>
+    request<OrgPatient>(`/orgs/${id}/patients/${patientId}`),
+  createOrgPatient: (id: string, b: OrgPatientInput) =>
+    request<{ patient: OrgPatient; login: AccountCreated | null }>(
+      `/orgs/${id}/patients`,
+      send("POST", b),
+    ),
+  updateOrgPatient: (id: string, patientId: string, b: OrgPatientInput) =>
+    request<OrgPatient>(`/orgs/${id}/patients/${patientId}`, send("PUT", b)),
+  archiveOrgPatient: (id: string, patientId: string) =>
+    request<void>(`/orgs/${id}/patients/${patientId}`, send("DELETE")),
+  orgPatientLogin: (id: string, patientId: string) =>
+    request<AccountCreated>(`/orgs/${id}/patients/${patientId}/login`, send("POST")),
+  assignStaff: (id: string, patientId: string, userId: string, role: OrgRole) =>
+    request<CareAssignment>(
+      `/orgs/${id}/patients/${patientId}/assignments`,
+      send("POST", { userId, role }),
+    ),
+  unassignStaff: (id: string, patientId: string, assignmentId: string) =>
+    request<void>(`/orgs/${id}/patients/${patientId}/assignments/${assignmentId}`, send("DELETE")),
+  orgActivity: (id: string, q: { patientId?: string; kind?: "views" | "changes" } = {}) =>
+    request<AuditEntry[]>(
+      `/orgs/${id}/activity?` +
+        new URLSearchParams(
+          Object.entries(q).filter(([, v]) => v) as [string, string][],
+        ).toString(),
+    ),
+
+  // ---- Help & support ----
+  helpGuide: () => request<{ title: string; body: string }[]>("/support/guide", {}, false),
+  askHelp: (b: {
+    question: string;
+    history?: { role: "user" | "assistant"; text: string }[];
+    mode?: string;
+  }) =>
+    request<{ answer: string; suggestSupport: boolean; aiAvailable: boolean }>(
+      "/support/ask",
+      send("POST", b),
+    ),
+  emailSupport: (b: {
+    subject: string;
+    message: string;
+    email?: string;
+    name?: string;
+    page?: string;
+    appVersion?: string;
+    mode?: string;
+  }) =>
+    request<{ reference: string; status: string; message: string }>(
+      "/support/email",
+      send("POST", b),
+    ),
+  /** When doses can be recorded (minutes before, hours after). */
+  doseWindow: () => request<{ earlyMinutes: number; windowHours: number }>("/doses/window"),
+
   // ---- Notifications ----
   /** Lists notifications from the last three days. */
   getNotifications: () => request<Notification[]>("/notifications"),
@@ -242,6 +331,14 @@ export const api = {
   readNotification: (id: string) => request<unknown>(`/notifications/${id}/read`, send("POST")),
   /** Marks every notification read. */
   readAllNotifications: () => request<{ updated: number }>("/notifications/read-all", send("POST")),
+  /** How many devices this patient's reminders reach (owner, family, linked patient). */
+  getReminderReach: (patientId: string) =>
+    request<{
+      pushConfigured: boolean;
+      devices: number;
+      myDevices: number;
+      people: { userId: string; name: string; devices: number }[];
+    }>(`/notifications/reach/${patientId}`),
   /** Returns reminder timing settings and the VAPID public key. */
   getNotificationSettings: () => request<NotificationSettingsData>("/notifications/settings"),
   /** Saves reminder timing settings. */

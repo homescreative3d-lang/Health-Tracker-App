@@ -1087,3 +1087,33 @@ select.input {
   min-height: 0;
   overscroll-behavior: contain;
 }
+
+/* UI-06: alerts cleared by the event that resolves them stay listed, greyed out. */
+.notification-popover-item.is-resolved .notification-copy b,
+.notification-popover-item.is-resolved .notification-message {
+  color: var(--muted);
+}
+.notification-popover-item.is-resolved .notification-type {
+  opacity: 0.4;
+}
+.notification-resolved {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--success, #2f7d5b);
+}
+
+/* UI-05: reminders reach no device */
+.reach-banner {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 16px;
+}
+.reach-banner p {
+  flex: 1 1 260px;
+  margin: 0;
+}
