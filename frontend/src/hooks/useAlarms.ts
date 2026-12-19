@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, type Dose, type Patient, type User } from "../api";
 import { scheduledAt, today } from "../lib/dates";
-import { syncNativeAlarms } from "../lib/nativeAlarms";
+import { saveNativeSnooze, syncNativeAlarms } from "../lib/nativeAlarms";
 
 /** How reminders reach the user (account-wide, from notification settings). */
 export type AlertMode = "notification" | "alarm" | "both";
@@ -75,6 +75,57 @@ export function useAlarms(user: User | null, patients: Patient[], canAct: (p: Pa
   }, [loadTiming]);
 
   const ringing = timing && timing.alertMode !== "notification";
+
+  // Handle the Taken/Snooze buttons directly from Android's notification shade.
+  useEffect(() => {
+    if (!user) return;
+    let cancelled = false;
+    let listener: { remove: () => Promise<void> } | undefined;
+    void (async () => {
+      try {
+        const { Capacitor } = await import("@capacitor/core");
+        if (!Capacitor.isNativePlatform()) return;
+        const { LocalNotifications } = await import("@capacitor/local-notifications");
+        const handle = await LocalNotifications.addListener(
+          "localNotificationActionPerformed",
+          async (event) => {
+            const extra = (event.notification.extra || {}) as {
+              doseId?: string;
+              patientName?: string;
+              medName?: string;
+              doseAmount?: string;
+            };
+            if (!extra.doseId) return;
+            if (event.actionId === "taken") {
+              try {
+                await api.take(extra.doseId);
+                setActive((current) => current?.dose.id === extra.doseId ? null : current);
+              } catch {
+                // The dose may already have been actioned or may no longer be in its action window.
+              }
+            } else if (event.actionId === "snooze") {
+              saveNativeSnooze({
+                doseId: extra.doseId,
+                patientName: extra.patientName || "",
+                medName: extra.medName || event.notification.title,
+                doseAmount: extra.doseAmount,
+                at: Date.now() + 5 * 60_000,
+              });
+              setActive((current) => current?.dose.id === extra.doseId ? null : current);
+            }
+          },
+        );
+        if (cancelled) await handle.remove();
+        else listener = handle;
+      } catch {
+        // Native notification actions are unavailable in a browser or on unsupported devices.
+      }
+    })();
+    return () => {
+      cancelled = true;
+      if (listener) void listener.remove();
+    };
+  }, [user?.id]);
 
   // Switching back to notifications clears alarms already scheduled on the phone (native app).
   useEffect(() => {
