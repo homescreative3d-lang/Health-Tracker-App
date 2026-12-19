@@ -36,6 +36,11 @@ public sealed class AuditTrail(AppDbContext db) : IAuditTrail
     public async Task RecordAsync(Guid actorUserId, string entityType, Guid entityId, string action, string summary, Guid? patientId, Guid? medicineId, string? reason = null, object? details = null)
     {
         var name = await db.Users.Where(u => u.Id == actorUserId).Select(u => u.DisplayName).FirstOrDefaultAsync() ?? "Someone";
+        // Organisation patients' changes also go to the organisation's audit log.
+        Guid? orgId = null;
+        if (patientId is Guid pid)
+            orgId = db.Patients.Local.FirstOrDefault(p => p.Id == pid)?.OrganizationId
+                ?? await db.Patients.Where(p => p.Id == pid).Select(p => p.OrganizationId).FirstOrDefaultAsync();
         db.AuditLogs.Add(new AuditLog
         {
             ActorUserId = actorUserId,
@@ -46,6 +51,7 @@ public sealed class AuditTrail(AppDbContext db) : IAuditTrail
             Summary = summary,
             PatientId = patientId,
             MedicineId = medicineId,
+            OrganizationId = orgId,
             Reason = (reason ?? "").Trim(),
             DetailsJson = details is null ? "{}" : JsonSerializer.Serialize(details)
         });

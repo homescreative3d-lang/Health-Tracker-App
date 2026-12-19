@@ -2,11 +2,17 @@ namespace HealthTracker.Api.Contracts;
 /// <summary>Registration payload.</summary>
 public record RegisterRequest(string Email, string Password, string DisplayName, string? Phone = null, string? TimeZoneId = null);
 /// <summary>Sign-in credentials.</summary>
+/// <summary>Sign-in with an email address or a mobile number (<c>Email</c> holds either).</summary>
 public record LoginRequest(string Email, string Password);
+/// <summary>First sign-in of an account an organisation created: the one-time setup code and the new password.</summary>
+public record FirstLoginRequest(string Identifier, string SetupCode, string NewPassword);
+/// <summary>An organisation the user belongs to, with their role there.</summary>
+public record OrgMembershipResponse(Guid Id, string Name, string Role);
 /// <summary>Signed-in session: the user and a JWT bearer token (8 hours).</summary>
 public record AuthResponse(UserResponse User, string Token);
 /// <summary>Public user profile; <c>ProfileImageUrl</c> is a signed URL valid for one hour.</summary>
-public record UserResponse(Guid Id, string Email, string DisplayName, string TimeZoneId = "Asia/Kolkata", string? ProfileImageUrl = null, string Phone = "", bool IsLinkedPatient = false, List<Guid>? LinkedPatientIds = null, bool CanMarkOwnDoses = false);
+public record UserResponse(Guid Id, string Email, string DisplayName, string TimeZoneId = "Asia/Kolkata", string? ProfileImageUrl = null, string Phone = "", bool IsLinkedPatient = false, List<Guid>? LinkedPatientIds = null, bool CanMarkOwnDoses = false,
+    bool EnterpriseAccess = false, List<OrgMembershipResponse>? Organizations = null, bool IndividualProfile = false, string? CreatedByOrganization = null, List<Guid>? OrgPatientIds = null);
 /// <summary>An attachment: send <c>DataUrl</c> to upload a new file, or <c>Key</c> to keep an existing one.</summary>
 public record PatientAttachmentRequest(string Name, string MimeType, string? DataUrl = null, string? Key = null);
 /// <summary>Patient create/update payload. Images are base64 data URLs (new), storage keys (keep) or empty (remove).</summary>

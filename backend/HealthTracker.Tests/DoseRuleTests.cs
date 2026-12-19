@@ -62,14 +62,15 @@ public class DoseRuleTests
     }
 
     [Fact]
-    public async Task CannotTakeTwentyMinutesBeforeScheduled()
+    public async Task CanTakeTwentyMinutesBeforeScheduled()
     {
+        // BUG-11 (Dec 18 report): doses can be recorded from 30 minutes before their time.
         var now = TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow, TimeZoneInfo.FindSystemTimeZoneById("Asia/Kolkata"));
         var scheduled = now.AddMinutes(20);
         var date = DateOnly.FromDateTime(scheduled.DateTime);
         var time = TimeOnly.FromDateTime(scheduled.DateTime).ToString("HH:mm");
         var x = Setup(date, time);
-        await Assert.ThrowsAsync<InvalidOperationException>(() => x.Svc.Take(x.User, x.DoseId));
+        Assert.Equal("taken", (await x.Svc.Take(x.User, x.DoseId)).Status);
     }
 
     [Fact]

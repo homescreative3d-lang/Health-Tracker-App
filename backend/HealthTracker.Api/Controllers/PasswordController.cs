@@ -12,6 +12,7 @@ namespace HealthTracker.Api.Controllers;
 /// Password reset by email link.
 /// </summary>
 [Route("api/password")]
+[Microsoft.AspNetCore.RateLimiting.EnableRateLimiting("auth")]
 public class PasswordController(
     AppDbContext db,
     IPasswordHasher<AppUser> hasher,

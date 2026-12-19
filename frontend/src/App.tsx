@@ -20,6 +20,9 @@ import { MedicineWizard } from "./screens/modals/MedicineWizard";
 import { NotificationPopover } from "./screens/notifications/NotificationPopover";
 import { NotificationDetailModal } from "./screens/notifications/NotificationDetailModal";
 import { blank } from "./constants/options";
+import { EnterpriseLogin } from "./screens/enterprise/EnterpriseLogin";
+import { EnterpriseApp } from "./screens/enterprise/EnterpriseApp";
+import { HelpBot } from "./components/HelpBot";
 
 /**
  * Root component: creates the app controller, provides it via context and routes
@@ -42,7 +45,9 @@ export default function App() {
         <LandingScreen
           onLogin={() => app.openAuth("signin")}
           onSignup={() => app.openAuth("signup")}
+          onEnterprise={app.openEnterpriseLogin}
         />
+        <HelpBot mode="individual" />
         <Toast toast={app.toast} onDismiss={app.dismissToast} />
       </>
     );
@@ -54,7 +59,18 @@ export default function App() {
           Skip to content
         </a>
         {!(Capacitor.isNativePlatform() && app.screen === "login") && <TopBar />}
-        <main id="main" className={app.screen === "hub" ? "main main-hub" : "main"}>
+        <main
+          id="main"
+          className={app.screen === "hub" || app.screen === "enterprise" ? "main main-hub" : "main"}
+        >
+          {app.screen === "enterprise-login" && (
+            <EnterpriseLogin
+              onSuccess={(r) => app.onAuth(r, false)}
+              onForgot={() => app.setScreen("forgot")}
+              onIndividual={() => app.setWorkspace("individual")}
+            />
+          )}
+          {app.screen === "enterprise" && app.user && <EnterpriseApp />}
           {app.screen === "login" && (
             <LoginScreen
               key={app.authMode}
@@ -62,6 +78,7 @@ export default function App() {
               onSuccess={app.onAuth}
               onForgot={() => app.setScreen("forgot")}
               onError={(m) => app.flash(m, true)}
+              onEnterprise={app.openEnterpriseLogin}
             />
           )}
           {app.screen === "forgot" && (
@@ -133,6 +150,13 @@ export default function App() {
             onSave={app.saveMedicine}
           />
         )}
+        <HelpBot
+          mode={
+            app.screen === "enterprise" || app.screen === "enterprise-login"
+              ? "enterprise"
+              : "individual"
+          }
+        />
         <Toast toast={app.toast} onDismiss={app.dismissToast} />
         <ConfirmHost />
         {alarms.active && (

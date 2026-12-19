@@ -23,6 +23,9 @@ public static class ServiceRegistration
     /// <param name="services">The service collection.</param>
     public static IServiceCollection AddApplicationServices(this IServiceCollection services)
     {
+        // PBKDF2-HMAC-SHA512 at 210,000 iterations (OWASP 2023+); older hashes are upgraded
+        // automatically the next time each person signs in.
+        services.Configure<PasswordHasherOptions>(o => o.IterationCount = 210_000);
         services.AddScoped<IPasswordHasher<AppUser>, PasswordHasher<AppUser>>();
         services.AddScoped<IPatientAccessService, PatientAccessService>();
         services.AddScoped<IAuditTrail, AuditTrail>();
@@ -32,6 +35,7 @@ public static class ServiceRegistration
         services.AddScoped<ITokenService, TokenService>();
         services.AddScoped<IAuthService, AuthService>();
         services.AddScoped<ICareTeamNotifier, CareTeamNotifier>();
+        services.AddSingleton<IEmailSender, SmtpEmailSender>();
         services.AddScoped<IDoseService, DoseService>();
         services.AddScoped<IPushNotificationService, PushNotificationService>();
         services.AddHttpContextAccessor();
@@ -40,6 +44,7 @@ public static class ServiceRegistration
         services.AddSingleton<VapidKeyStore>();
         services.AddSingleton<DoseWindowSettings>();
         services.AddHttpClient<IPrescriptionExtractor, GeminiPrescriptionExtractor>(c => c.Timeout = TimeSpan.FromSeconds(60));
+        services.AddHttpClient<IHelpAssistant, GeminiHelpAssistant>(c => c.Timeout = TimeSpan.FromSeconds(25));
         services.AddHostedService<NotificationScheduler>();
         return services;
     }

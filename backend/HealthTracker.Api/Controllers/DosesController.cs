@@ -1,3 +1,4 @@
+using HealthTracker.Api.Domain;
 using HealthTracker.Api.Contracts;
 using HealthTracker.Api.Services;
 using Microsoft.AspNetCore.Authorization;
@@ -15,8 +16,16 @@ namespace HealthTracker.Api.Controllers;
 /// </remarks>
 [Authorize]
 [Route("api/doses")]
-public class DosesController(IDoseService doses) : ApiControllerBase
+public class DosesController(IDoseService doses, DoseWindowSettings windowSettings) : ApiControllerBase
 {
+    /// <summary>
+    /// When doses can be recorded: from <c>earlyMinutes</c> before the scheduled time until
+    /// <c>windowHours</c> after it. The app uses this to show Take/Skip exactly when the server accepts them.
+    /// </summary>
+    [HttpGet("window")]
+    public async Task<IActionResult> Window() =>
+        Ok(new { earlyMinutes = DoseSchedule.EarlyActionMinutes, windowHours = (await windowSettings.GetAsync()).TotalHours });
+
     /// <summary>
     /// Lists the doses scheduled for a patient on a date, creating dose records on first view.
     /// </summary>

@@ -168,8 +168,9 @@ public class DoseService(AppDbContext db, IPatientAccessService access, ICareTea
         var x = await Event(uid, id);
         var now = DateTimeOffset.UtcNow;
         var scheduled = ScheduledAt(x.Dose, Zone(x.OwnerTimeZone));
-        if (now < scheduled)
-            throw new InvalidOperationException("This dose cannot be taken before its scheduled time.");
+        // Doses may be recorded from a short while before their time (BUG-11; it was lost in a merge).
+        if (now < scheduled.AddMinutes(-DoseSchedule.EarlyActionMinutes))
+            throw new InvalidOperationException($"This dose can be taken from {DoseSchedule.EarlyActionMinutes} minutes before its scheduled time.");
         var window = await Window();
         if (now > scheduled + window)
             throw new InvalidOperationException($"This dose can no longer be marked: doses can be recorded up to {window.TotalHours:0.##} hours after their scheduled time.");
@@ -183,6 +184,7 @@ public class DoseService(AppDbContext db, IPatientAccessService access, ICareTea
         x.Dose.ActionedByUserId = uid;
         x.Medicine.StockQuantity -= perDose;
         StockPlanner.SyncDoses(x.Medicine);
+        await LedgerAsync(x.Medicine, x.Dose, "dose_taken", -perDose, unit, uid);
         await Audit(uid, x.Dose, x.Medicine, "taken", $"{x.Medicine.Name} taken ({Slot(x.Dose.Date, x.Dose.Time)})");
         await db.SaveChangesAsync();
         return Map(x.Dose, x.Medicine, x.Patient);
@@ -194,8 +196,8 @@ public class DoseService(AppDbContext db, IPatientAccessService access, ICareTea
         var x = await Event(uid, id);
         var now = DateTimeOffset.UtcNow;
         var scheduled = ScheduledAt(x.Dose, Zone(x.OwnerTimeZone));
-        if (now < scheduled)
-            throw new InvalidOperationException("This dose cannot be skipped before its scheduled time.");
+        if (now < scheduled.AddMinutes(-DoseSchedule.EarlyActionMinutes))
+            throw new InvalidOperationException($"This dose can be skipped from {DoseSchedule.EarlyActionMinutes} minutes before its scheduled time.");
         var window = await Window();
         if (now > scheduled + window)
             throw new InvalidOperationException($"This dose is locked after {window.TotalHours:0.##} hours.");
@@ -287,8 +289,10 @@ public class DoseService(AppDbContext db, IPatientAccessService access, ICareTea
         // so supply counts and refill reminders drifted after every undo).
         if (x.Dose.Status == "taken")
         {
-            x.Medicine.StockQuantity += DoseQuantity.Parse(x.Medicine.DoseAmount, x.Medicine.Form).PerDose;
+            var (back, backUnit) = DoseQuantity.Parse(x.Medicine.DoseAmount, x.Medicine.Form);
+            x.Medicine.StockQuantity += back;
             StockPlanner.SyncDoses(x.Medicine);
+            await LedgerAsync(x.Medicine, x.Dose, "dose_undone", back, backUnit, uid);
         }
         x.Dose.Status = "pending";
         x.Dose.TakenAt = null;
@@ -336,6 +340,24 @@ public class DoseService(AppDbContext db, IPatientAccessService access, ICareTea
     /// <summary>Queues an audit entry for a dose action (no-op when auditing isn't wired, e.g. in tests).</summary>
     private Task Audit(Guid uid, DoseEvent d, Medicine m, string action, string summary, string? reason = null, object? details = null) =>
         audit?.RecordAsync(uid, "dose", d.Id, action, summary, d.PatientId, m.Id, reason, details) ?? Task.CompletedTask;
+
+    /// <summary>
+    /// Adds a stock movement for a dose (taken or undone) to the medicine's stock ledger, so stock
+    /// can be traced entry by entry: fills, refills, corrections and every dose (BE-07).
+    /// </summary>
+    async Task LedgerAsync(Medicine m, DoseEvent d, string kind, decimal quantity, string unit, Guid uid) =>
+        db.RefillLogs.Add(new RefillLog
+        {
+            MedicineId = m.Id,
+            PatientId = m.PatientId,
+            Kind = kind,
+            Quantity = quantity,
+            Unit = unit,
+            StockAfter = m.StockQuantity,
+            ActorUserId = uid,
+            ActorName = await db.Users.Where(u => u.Id == uid).Select(u => u.DisplayName).FirstOrDefaultAsync() ?? "",
+            Note = $"{d.Date:ddd d MMM} {d.Time}"
+        });
 
     /// <summary>Marks a pending dose as missed once its scheduled time has passed.</summary>
     void ApplyCurrentState(DoseEvent d, TimeZoneInfo tz)

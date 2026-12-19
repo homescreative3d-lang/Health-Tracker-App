@@ -54,6 +54,7 @@ public class NotificationScheduler(IServiceScopeFactory scopes, ILogger<Notifica
                 LastRunErrors = errors;
                 LastRunDuration = DateTimeOffset.UtcNow - started;
                 LastRunAt = DateTimeOffset.UtcNow;
+                await ReminderAlerts.CheckAsync(scope.ServiceProvider, log, stoppingToken);
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
             {
@@ -126,8 +127,15 @@ public class NotificationScheduler(IServiceScopeFactory scopes, ILogger<Notifica
             var localNow = TimeZoneInfo.ConvertTime(now, timeZone);
             var localDate = DateOnly.FromDateTime(localNow.DateTime);
             var ownerIds = await access.GetAccessibleOwnerIdsAsync(user.Id, cancellationToken);
-            // Caregivers get reminders for patients they can access; linked patients for their own record.
-            var patients = await db.Patients.Where(patient => ownerIds.Contains(patient.UserId) || patient.LinkedUserId == user.Id).ToListAsync(cancellationToken);
+            // Caregivers get reminders for the individual patients they can access, organisation
+            // staff for the organisation patients assigned to them, and linked patients for their own record.
+            var assignedIds = await db.PatientAssignments
+                .Where(a => a.UserId == user.Id && a.RemovedAt == null)
+                .Join(db.OrgMembers.Where(m => m.UserId == user.Id && m.Status == "active"), a => a.OrganizationId, m => m.OrganizationId, (a, _) => a.PatientId)
+                .ToListAsync(cancellationToken);
+            var patients = await db.Patients.Where(patient => !patient.IsArchived &&
+                ((patient.OrganizationId == null && ownerIds.Contains(patient.UserId)) || patient.LinkedUserId == user.Id || assignedIds.Contains(patient.Id)))
+                .ToListAsync(cancellationToken);
             foreach (var patient in patients)
             {
                 var medicines = await db.Medicines.Where(medicine => medicine.PatientId == patient.Id).ToListAsync(cancellationToken);

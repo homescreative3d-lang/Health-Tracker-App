@@ -178,9 +178,18 @@ public class NotificationsController(AppDbContext db, IPushNotificationService p
     public async Task<IActionResult> Reach(Guid patientId)
     {
         var patient = await access.GetAccessiblePatientAsync(UserId, patientId);
-        var familyIds = await db.FamilyMembers.Where(m => m.UserId == patient.UserId && m.Status == "approved").Select(m => m.FamilyId).ToListAsync();
-        var people = await db.FamilyMembers.Where(m => familyIds.Contains(m.FamilyId) && m.Status == "approved").Select(m => m.UserId).ToListAsync();
-        people.Add(patient.UserId);
+        List<Guid> people;
+        if (patient.OrganizationId is Guid orgId)
+        {
+            // Organisation patients: reminders go to the assigned care team.
+            people = await db.PatientAssignments.Where(a => a.PatientId == patient.Id && a.RemovedAt == null && a.OrganizationId == orgId).Select(a => a.UserId).ToListAsync();
+        }
+        else
+        {
+            var familyIds = await db.FamilyMembers.Where(m => m.UserId == patient.UserId && m.Status == "approved").Select(m => m.FamilyId).ToListAsync();
+            people = await db.FamilyMembers.Where(m => familyIds.Contains(m.FamilyId) && m.Status == "approved").Select(m => m.UserId).ToListAsync();
+            people.Add(patient.UserId);
+        }
         if (patient.LinkedUserId is Guid linked)
             people.Add(linked);
         people = people.Distinct().ToList();

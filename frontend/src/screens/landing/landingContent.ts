@@ -55,7 +55,7 @@ export const heroSlides: HeroSlide[] = [
 export const facts = [
   { value: "4", label: "daypart compartments" },
   { value: "0–120", label: "minutes of reminder lead time" },
-  { value: "1 hour", label: "window to mark each dose" },
+  { value: "30 min", label: "early to 12 hours late to mark a dose" },
   { value: "Every", label: "change audited: who, when, why" },
 ];
 
@@ -156,7 +156,10 @@ export const audiences = [
 
 /** Security practices that the current implementation actually follows. */
 export const privacyPoints = [
-  { title: "Passwords are hashed", text: "We never store your password, only a salted hash." },
+  {
+    title: "Passwords are hashed",
+    text: "Only a salted PBKDF2-SHA512 hash (210,000 rounds) is stored. Five wrong tries lock sign-in for 15 minutes.",
+  },
   { title: "Sessions expire", text: "Sign-ins last 8 hours, then you're asked to log in again." },
   {
     title: "Consent before sharing",
@@ -166,10 +169,41 @@ export const privacyPoints = [
     title: "Private file storage",
     text: "Photos and documents are stored privately and opened through links that expire after one hour.",
   },
+  {
+    title: "Every view audited (Enterprise)",
+    text: "Organisations see who changed a prescription and who opened a patient's records, and when.",
+  },
 ];
 
 /** Release notes shown in the landing page's "What's new" section (newest first). */
 export const whatsNew = [
+  {
+    tag: "New",
+    title: "Tended Enterprise",
+    items: [
+      "For care homes, clinics and agencies: one dashboard for every patient",
+      "Owner, manager, doctor and caregiver roles; assign or remove care teams per patient",
+      "An audit log of every change and every view of records and prescriptions",
+    ],
+  },
+  {
+    tag: "New",
+    title: "Help, whenever you need it",
+    items: [
+      "Ask the help assistant anything about using Tended, right in the app",
+      "Email support from the same panel; we reply to your account email",
+      "Sign in with your mobile number, or a setup code from your care provider",
+    ],
+  },
+  {
+    tag: "Improved",
+    title: "Schedules and reminders you can rely on",
+    items: [
+      "Changing a medicine's times keeps one card and one stock count, with its schedule history",
+      "A warning when a patient's reminders reach no phone",
+      "Refill alerts mark themselves resolved when stock is topped up",
+    ],
+  },
   {
     tag: "New",
     title: "Rescheduling you can trust",
@@ -210,12 +244,24 @@ export const whatsNew = [
 
 export const faqs = [
   {
+    q: "What is Tended Enterprise?",
+    a: "Tended for care homes, clinics and home-care agencies. An organisation has owners, managers, doctors and caregivers; each sees the patients they look after and can do what their role allows. Every change and every view of records is audited.",
+  },
+  {
+    q: "How do I get Enterprise?",
+    a: "There's no separate sign-up. Accounts that existed when Enterprise launched can choose Enterprise sign-in and create an organisation. Staff and patients are added by their organisation and sign in the first time with a one-time setup code.",
+  },
+  {
+    q: "My care provider created my account. How do I sign in?",
+    a: "Choose “First time? Use a setup code”, enter the email or mobile number they used and the code they gave you, then pick your own password. You can view your plan, and start your own individual profile too.",
+  },
+  {
     q: "Does Tended replace advice from my doctor?",
     a: "No. Tended organizes the schedule your doctor or pharmacist gave you and reminds you to follow it. Always ask them before changing a medicine.",
   },
   {
     q: "What happens if a dose is missed?",
-    a: "Each dose can be marked taken or skipped from 30 minutes before its scheduled time until one hour after. After that it's recorded as missed, you get a missed-dose alert, and it appears in history.",
+    a: "Each dose can be marked taken or skipped from 30 minutes before its scheduled time. If it isn't marked on time you get a missed-dose alert, and you can still record it within the action window (12 hours by default); after that it stays missed in history.",
   },
   {
     q: "Who can see my information?",

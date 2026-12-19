@@ -208,7 +208,7 @@ public class MedicinesController(AppDbContext db, IPatientAccessService access, 
 
     /// <summary>Latest fill date per medicine (from the refill trail).</summary>
     static async Task<Dictionary<Guid, DateTimeOffset>> LastRefills(AppDbContext db, List<Guid> ids) =>
-        (await db.RefillLogs.Where(r => ids.Contains(r.MedicineId) && r.Kind != "adjustment").ToListAsync())
+        (await db.RefillLogs.Where(r => ids.Contains(r.MedicineId) && (r.Kind == "initial" || r.Kind == "opening" || r.Kind == "refill")).ToListAsync())
             .GroupBy(r => r.MedicineId).ToDictionary(g => g.Key, g => g.Max(r => r.At));
 
     /// <summary>

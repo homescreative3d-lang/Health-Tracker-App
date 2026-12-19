@@ -63,6 +63,9 @@ public interface IAuthService
     /// <exception cref="UnauthorizedAccessException">Email or password is wrong.</exception>
     Task<AuthResponse> Login(LoginRequest r);
 
+    /// <summary>First sign-in of an organisation-created account: checks the setup code and sets the password.</summary>
+    Task<AuthResponse> FirstLogin(FirstLoginRequest r);
+
     /// <summary>
     /// Builds the public user shape, including patient-portal status (linked patient ids and
     /// whether the user may mark their own doses).
@@ -107,6 +110,10 @@ public class AuthService(AppDbContext db, IPasswordHasher<AppUser> h, ITokenServ
             if (!await db.Patients.AnyAsync(p => p.UserId == u.Id))
                 db.Patients.Add(new Patient { UserId = u.Id });
         }
+        else if (existing is { MustSetPassword: true })
+        {
+            throw new InvalidOperationException("Your care provider already made an account for this email. Sign in with the setup code they gave you.");
+        }
         else if (existing is not null)
         {
             throw new InvalidOperationException("An account with this email already exists.");
@@ -138,22 +145,113 @@ public class AuthService(AppDbContext db, IPasswordHasher<AppUser> h, ITokenServ
     }
 
     /// <inheritdoc />
+    /// <summary>Failed sign-ins in a row before the account is locked for <see cref="LockFor"/>.</summary>
+    public const int MaxFailedLogins = 5;
+    /// <summary>How long a locked account stays locked.</summary>
+    public static readonly TimeSpan LockFor = TimeSpan.FromMinutes(15);
+
     public async Task<AuthResponse> Login(LoginRequest r)
     {
-        var email = r.Email.Trim().ToLowerInvariant();
-        var u = await db.Users.SingleOrDefaultAsync(x => x.Email == email);
-        if (u is null || u.IsDeleted || h.VerifyHashedPassword(u, u.PasswordHash, r.Password) != PasswordVerificationResult.Success)
-            throw new UnauthorizedAccessException("Invalid email or password.");
+        var u = await FindByIdentifierAsync(r.Email);
+        if (u is null || u.IsDeleted)
+            throw new UnauthorizedAccessException("Invalid email, mobile number or password.");
+        if (u.LockedUntil > DateTimeOffset.UtcNow)
+            throw new UnauthorizedAccessException("Too many wrong passwords. Try again in 15 minutes, or reset your password.");
+        if (u.MustSetPassword)
+            throw new SetupRequiredException();
+        var result = h.VerifyHashedPassword(u, u.PasswordHash, r.Password);
+        if (result == PasswordVerificationResult.Failed)
+        {
+            u.FailedLoginCount++;
+            if (u.FailedLoginCount >= MaxFailedLogins)
+            {
+                u.LockedUntil = DateTimeOffset.UtcNow.Add(LockFor);
+                u.FailedLoginCount = 0;
+            }
+            await db.SaveChangesAsync();
+            throw new UnauthorizedAccessException("Invalid email, mobile number or password.");
+        }
+        // Hashes made with older, weaker settings are upgraded on a successful sign-in.
+        if (result == PasswordVerificationResult.SuccessRehashNeeded)
+            u.PasswordHash = h.HashPassword(u, r.Password);
+        u.FailedLoginCount = 0;
+        u.LockedUntil = null;
+        u.LastLoginAt = DateTimeOffset.UtcNow;
+        await db.SaveChangesAsync();
         await linker.LinkByEmailAsync(u);
         return new(await ToResponse(u), t.Create(u));
     }
 
-    /// <inheritdoc />
+    public async Task<AuthResponse> FirstLogin(FirstLoginRequest r)
+    {
+        var u = await FindByIdentifierAsync(r.Identifier);
+        if (u is null || u.IsDeleted || !u.MustSetPassword || string.IsNullOrEmpty(u.SetupCodeHash))
+            throw new UnauthorizedAccessException("That setup code isn't valid. Ask your care provider for a new one.");
+        if (u.LockedUntil > DateTimeOffset.UtcNow)
+            throw new UnauthorizedAccessException("Too many wrong codes. Try again in 15 minutes.");
+        if (u.SetupCodeExpiresAt < DateTimeOffset.UtcNow)
+            throw new UnauthorizedAccessException("This setup code has expired. Ask your care provider for a new one.");
+        if (!SetupCodes.Verify(u.SetupCodeHash, r.SetupCode))
+        {
+            u.FailedLoginCount++;
+            if (u.FailedLoginCount >= MaxFailedLogins)
+            {
+                u.LockedUntil = DateTimeOffset.UtcNow.Add(LockFor);
+                u.FailedLoginCount = 0;
+            }
+            await db.SaveChangesAsync();
+            throw new UnauthorizedAccessException("That setup code isn't valid. Check it and try again.");
+        }
+        if (r.NewPassword.Length < 8)
+            throw new InvalidOperationException("Choose a password of at least 8 characters.");
+        u.PasswordHash = h.HashPassword(u, r.NewPassword);
+        u.MustSetPassword = false;
+        u.SetupCodeHash = null;
+        u.SetupCodeExpiresAt = null;
+        u.FailedLoginCount = 0;
+        u.LockedUntil = null;
+        u.LastLoginAt = DateTimeOffset.UtcNow;
+        await db.SaveChangesAsync();
+        return new(await ToResponse(u), t.Create(u));
+    }
+
+    /// <summary>
+    /// Finds an account by email, or by mobile number (Indian numbers may omit +91). A mobile
+    /// number shared by several accounts can't be used to sign in.
+    /// </summary>
+    async Task<AppUser?> FindByIdentifierAsync(string identifier)
+    {
+        var value = (identifier ?? "").Trim();
+        if (value.Contains('@'))
+        {
+            var email = value.ToLowerInvariant();
+            return await db.Users.SingleOrDefaultAsync(x => x.Email == email);
+        }
+        var phone = PhoneNumber.TryNormalizeIndian(value);
+        if (phone is null)
+            return null;
+        var matches = await db.Users.Where(x => x.Phone == phone && !x.IsDeleted).Take(2).ToListAsync();
+        if (matches.Count > 1)
+            throw new UnauthorizedAccessException("More than one account uses this mobile number. Sign in with your email instead.");
+        return matches.FirstOrDefault();
+    }
+
     public async Task<UserResponse> ToResponse(AppUser u)
     {
-        var linked = await db.Patients.Where(p => p.LinkedUserId == u.Id).Select(p => new { p.Id, p.CanMarkOwnDoses }).ToListAsync();
-        return new UserResponse(u.Id, u.Email, u.DisplayName, u.TimeZoneId,
+        var linked = await db.Patients.Where(p => p.LinkedUserId == u.Id && !p.IsArchived).Select(p => new { p.Id, p.CanMarkOwnDoses, p.OrganizationId }).ToListAsync();
+        var orgs = await db.OrgMembers.Where(m => m.UserId == u.Id && m.Status == "active")
+            .Join(db.Organizations.Where(o => !o.IsDeleted), m => m.OrganizationId, o => o.Id, (m, o) => new OrgMembershipResponse(o.Id, o.Name, m.Role))
+            .ToListAsync();
+        var createdBy = u.CreatedByOrganizationId is Guid cid
+            ? await db.Organizations.Where(o => o.Id == cid).Select(o => o.Name).FirstOrDefaultAsync()
+            : null;
+        return new UserResponse(u.Id, PublicEmail(u.Email), u.DisplayName, u.TimeZoneId,
             string.IsNullOrWhiteSpace(u.ProfileImageUrl) ? null : storage.GetReadUrl("users", u.ProfileImageUrl),
-            u.Phone, linked.Count > 0, linked.Select(x => x.Id).ToList(), linked.Any(x => x.CanMarkOwnDoses));
+            u.Phone, linked.Count > 0, linked.Select(x => x.Id).ToList(), linked.Any(x => x.CanMarkOwnDoses),
+            u.EnterpriseAccess, orgs, u.IndividualProfile || linked.Count == 0, createdBy,
+            linked.Where(x => x.OrganizationId != null).Select(x => x.Id).ToList());
     }
+
+    /// <summary>Accounts created with only a mobile number get an internal placeholder email; it's never shown.</summary>
+    public static string PublicEmail(string email) => SetupCodes.IsPlaceholderEmail(email) ? "" : email;
 }

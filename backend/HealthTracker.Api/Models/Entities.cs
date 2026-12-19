@@ -23,6 +23,28 @@ public class AppUser
     /// <summary>Soft delete: the account is closed but the row is kept; signing up again with the same email reactivates it.</summary>
     public bool IsDeleted { get; set; }
     public DateTimeOffset? DeletedAt { get; set; }
+
+    /// <summary>
+    /// May sign in on the Enterprise page and create organisations. Given once to every account
+    /// that existed when Enterprise launched; new sign-ups never get it.
+    /// </summary>
+    public bool EnterpriseAccess { get; set; }
+    /// <summary>Created by an organisation: must set a password on first sign-in (with the setup code).</summary>
+    public bool MustSetPassword { get; set; }
+    /// <summary>The organisation that created this account, if any.</summary>
+    public Guid? CreatedByOrganizationId { get; set; }
+    /// <summary>Hash of the one-time setup code for the first sign-in (never stored in plain text).</summary>
+    public string? SetupCodeHash { get; set; }
+    public DateTimeOffset? SetupCodeExpiresAt { get; set; }
+    /// <summary>
+    /// The user started their own individual profile. Accounts linked to a patient record (e.g. made
+    /// by an organisation) are read-only until then; afterwards only the linked records stay read-only.
+    /// </summary>
+    public bool IndividualProfile { get; set; }
+    /// <summary>Failed sign-ins in a row (reset on success); the account locks for a while after too many.</summary>
+    public int FailedLoginCount { get; set; }
+    public DateTimeOffset? LockedUntil { get; set; }
+    public DateTimeOffset? LastLoginAt { get; set; }
 }
 
 /// <summary>A person whose medicines are tracked. Owned by one user; shared with that user's approved family members.</summary>
@@ -50,6 +72,13 @@ public class Patient
     public string? DoctorPhotoUrl { get; set; }
     /// <summary>JSON array of stored attachment metadata (name, MIME type, key, size).</summary>
     public string AttachmentsJson { get; set; } = "[]";
+    /// <summary>
+    /// Set for patients of an organisation: access then follows organisation roles and
+    /// assignments (not the creator's family), and the patient's own login sees it read-only.
+    /// </summary>
+    public Guid? OrganizationId { get; set; }
+    /// <summary>Soft-removed from the organisation (kept for the audit trail).</summary>
+    public bool IsArchived { get; set; }
 }
 
 /// <summary>A medicine schedule definition; daily <see cref="DoseEvent"/> rows are generated from it.</summary>
@@ -316,6 +345,8 @@ public class AuditLog
     /// <summary>JSON with before/after values.</summary>
     public string DetailsJson { get; set; } = "{}";
     public DateTimeOffset At { get; set; } = DateTimeOffset.UtcNow;
+    /// <summary>The organisation the change (or view) belongs to, for the organisation's audit log.</summary>
+    public Guid? OrganizationId { get; set; }
 }
 
 /// <summary>A switchable feature (DB-driven). All features default to on.</summary>

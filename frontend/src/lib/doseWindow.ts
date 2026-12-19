@@ -15,14 +15,17 @@ import { scheduledAt } from "./dates";
  */
 export type DoseWindow = "upcoming" | "early" | "open" | "locked";
 
-/** Length of the action window after the scheduled time, in minutes. */
-export const ACTION_WINDOW_MINUTES = 60;
+/**
+ * Length of the action window after the scheduled time, in minutes. Set from the server's
+ * setting at sign-in (`configureDoseWindow`), so buttons show exactly when the API accepts them.
+ */
+export let ACTION_WINDOW_MINUTES = 12 * 60;
 
 /**
  * Minutes before the scheduled time from which a dose can be taken or skipped
  * (matches the server's `Doses:EarlyActionMinutes`, default 30; set `VITE_EARLY_ACTION_MINUTES`).
  */
-export const EARLY_ACTION_MINUTES = (() => {
+export let EARLY_ACTION_MINUTES = (() => {
   const v = Number(import.meta.env.VITE_EARLY_ACTION_MINUTES);
   return Number.isFinite(v) && v >= 0 && v <= 120 ? v : 30;
 })();
@@ -43,4 +46,14 @@ export function doseWindow(date: string, dose: Pick<Dose, "time">, now = new Dat
   if (now.getTime() < at) return "early";
   if (now.getTime() > at + ACTION_WINDOW_MINUTES * 60_000) return "locked";
   return "open";
+}
+
+/**
+ * Applies the server's dose window (from `GET /doses/window`).
+ * @param earlyMinutes - Minutes before the scheduled time a dose can be recorded.
+ * @param windowHours - Hours after the scheduled time it can still be recorded.
+ */
+export function configureDoseWindow(earlyMinutes: number, windowHours: number) {
+  if (Number.isFinite(earlyMinutes) && earlyMinutes >= 0) EARLY_ACTION_MINUTES = earlyMinutes;
+  if (Number.isFinite(windowHours) && windowHours > 0) ACTION_WINDOW_MINUTES = windowHours * 60;
 }

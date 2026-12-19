@@ -28,6 +28,10 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
     public DbSet<UserFeatureOverride> UserFeatureOverrides => Set<UserFeatureOverride>();
     public DbSet<RefillLog> RefillLogs => Set<RefillLog>();
     public DbSet<AiScanLog> AiScanLogs => Set<AiScanLog>();
+    public DbSet<Organization> Organizations => Set<Organization>();
+    public DbSet<OrgMember> OrgMembers => Set<OrgMember>();
+    public DbSet<PatientAssignment> PatientAssignments => Set<PatientAssignment>();
+    public DbSet<SupportTicket> SupportTickets => Set<SupportTicket>();
 
     /// <summary>Configures unique and lookup indexes.</summary>
     protected override void OnModelCreating(ModelBuilder b)
@@ -54,5 +58,24 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
         b.Entity<PushSubscription>().HasIndex(x => new { x.UserId, x.Endpoint }).IsUnique();
         b.Entity<NotificationDelivery>().HasIndex(x => new { x.DoseEventId, x.UserId, x.Type, x.ScheduledFor }).IsUnique();
         b.Entity<PasswordResetToken>().HasIndex(x => x.TokenHash).IsUnique();
+
+        // Enterprise
+        b.Entity<OrgMember>().HasIndex(x => new { x.OrganizationId, x.UserId }).IsUnique();
+        b.Entity<OrgMember>().HasIndex(x => new { x.UserId, x.Status });
+        b.Entity<PatientAssignment>().HasIndex(x => new { x.PatientId, x.UserId, x.RemovedAt });
+        b.Entity<PatientAssignment>().HasIndex(x => new { x.UserId, x.RemovedAt });
+        b.Entity<Patient>().HasIndex(x => x.OrganizationId);
+        b.Entity<AuditLog>().HasIndex(x => new { x.OrganizationId, x.At });
+        b.Entity<SupportTicket>().HasIndex(x => x.CreatedAt);
+
+        // Hot paths (BE: indexing pass): today's doses per medicine, notification lists,
+        // phone sign-in, history by entity.
+        b.Entity<DoseEvent>().HasIndex(x => new { x.MedicineId, x.Date });
+        b.Entity<DoseEvent>().HasIndex(x => new { x.PatientId, x.Date });
+        b.Entity<DoseEvent>().HasIndex(x => x.RescheduledFromId);
+        b.Entity<AppNotification>().HasIndex(x => new { x.UserId, x.CreatedAt });
+        b.Entity<AppUser>().HasIndex(x => x.Phone);
+        b.Entity<AuditLog>().HasIndex(x => x.EntityId);
+        b.Entity<NotificationDelivery>().HasIndex(x => x.ScheduledFor);
     }
 }

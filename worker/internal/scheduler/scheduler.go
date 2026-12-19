@@ -121,11 +121,21 @@ SELECT m."Id", m."PatientId", m."Name", p."Name",
        m."EndedOn", m."ScheduleValidFrom", COALESCE(m."ScheduleHistoryJson", '[]'), m."FirstDoseTime"
 FROM "Medicines" m
 JOIN "Patients" p ON p."Id" = m."PatientId"
-WHERE p."UserId" = $1
-   OR p."UserId" IN (
-      SELECT fm2."UserId" FROM "FamilyMembers" fm1
-      JOIN "FamilyMembers" fm2 ON fm1."FamilyId" = fm2."FamilyId"
-      WHERE fm1."UserId" = $1 AND fm1."Status" = 'approved' AND fm2."Status" = 'approved'
+WHERE NOT COALESCE(p."IsArchived", false) AND (
+      -- Individual patients: the owner and their approved family.
+      (p."OrganizationId" IS NULL AND (p."UserId" = $1
+       OR p."UserId" IN (
+          SELECT fm2."UserId" FROM "FamilyMembers" fm1
+          JOIN "FamilyMembers" fm2 ON fm1."FamilyId" = fm2."FamilyId"
+          WHERE fm1."UserId" = $1 AND fm1."Status" = 'approved' AND fm2."Status" = 'approved'
+       )))
+      -- The patient's own login.
+      OR p."LinkedUserId" = $1
+      -- Organisation patients assigned to this staff member.
+      OR p."Id" IN (
+          SELECT pa."PatientId" FROM "PatientAssignments" pa
+          JOIN "OrgMembers" om ON om."OrganizationId" = pa."OrganizationId" AND om."UserId" = pa."UserId" AND om."Status" = 'active'
+          WHERE pa."UserId" = $1 AND pa."RemovedAt" IS NULL)
    )`, userID)
 	if err != nil { return nil, fmt.Errorf("query medicines: %w", err) }
 	defer rows.Close()

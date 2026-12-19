@@ -11,6 +11,7 @@ namespace HealthTracker.Api.Controllers;
 /// Account registration, sign-in and the current-user lookup.
 /// </summary>
 [Route("api/auth")]
+[Microsoft.AspNetCore.RateLimiting.EnableRateLimiting("auth")]
 public class AuthController(IAuthService auth, AppDbContext db) : ApiControllerBase
 {
     /// <summary>
@@ -50,9 +51,41 @@ public class AuthController(IAuthService auth, AppDbContext db) : ApiControllerB
         {
             return Ok(await auth.Login(request));
         }
+        catch (SetupRequiredException e)
+        {
+            return StatusCode(StatusCodes.Status403Forbidden, new { message = e.Message, code = "setup_required" });
+        }
         catch (UnauthorizedAccessException e)
         {
-            return Unauthorized(new { message = e.Message });
+            return Unauthorized(new { message = e.Message, code = "invalid_login" });
+        }
+    }
+
+    /// <summary>
+    /// First sign-in of an account an organisation created: email or mobile number, the one-time
+    /// setup code, and the new password. Signs the user in.
+    /// </summary>
+    /// <param name="request">Identifier, setup code and new password.</param>
+    /// <response code="200">Signed in.</response>
+    /// <response code="400">Password too short.</response>
+    /// <response code="401">Unknown account, wrong or expired code.</response>
+    [HttpPost("first-login")]
+    [ProducesResponseType<AuthResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    public async Task<ActionResult<AuthResponse>> FirstLogin(FirstLoginRequest request)
+    {
+        try
+        {
+            return Ok(await auth.FirstLogin(request));
+        }
+        catch (InvalidOperationException e)
+        {
+            return BadRequestMessage(e.Message);
+        }
+        catch (UnauthorizedAccessException e)
+        {
+            return Unauthorized(new { message = e.Message, code = "invalid_setup_code" });
         }
     }
 
@@ -62,6 +95,7 @@ public class AuthController(IAuthService auth, AppDbContext db) : ApiControllerB
     /// <response code="200">The current user (short-lived photo URL, phone, and patient-portal status: <c>isLinkedPatient</c>, <c>linkedPatientIds</c>, <c>canMarkOwnDoses</c>).</response>
     /// <response code="401">The token is missing, expired, or the account no longer exists.</response>
     [Authorize]
+    [Microsoft.AspNetCore.RateLimiting.DisableRateLimiting]
     [HttpGet("me")]
     [ProducesResponseType<UserResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]

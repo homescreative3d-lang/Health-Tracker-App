@@ -13,6 +13,106 @@ export type User = {
   linkedPatientIds?: string[];
   /** The caregiver allows this linked patient to mark their own doses. */
   canMarkOwnDoses?: boolean;
+  /** May sign in to Enterprise and create organisations (accounts that existed at launch). */
+  enterpriseAccess?: boolean;
+  /** Organisations the user is staff in, with their role. */
+  organizations?: OrgMembership[];
+  /** Has their own individual profile (linked/organisation records stay read-only). */
+  individualProfile?: boolean;
+  /** Name of the organisation that created this account, if any. */
+  createdByOrganization?: string | null;
+  /** Organisation patient records this login is linked to (read-only). */
+  orgPatientIds?: string[];
+};
+
+export type OrgRole = "owner" | "manager" | "doctor" | "caregiver";
+export type OrgMembership = { id: string; name: string; role: OrgRole };
+export type Organization = {
+  id: string;
+  name: string;
+  kind: "care_home" | "clinic" | "hospital" | "home_care" | "other";
+  phone: string;
+  email: string;
+  address: string;
+  city: string;
+  state: string;
+  registrationNumber: string;
+  myRole: OrgRole;
+  createdAt: string;
+};
+export type OrganizationInput = Omit<Organization, "id" | "myRole" | "createdAt">;
+export type OrgMember = {
+  id: string;
+  userId: string;
+  name: string;
+  email: string;
+  phone: string;
+  role: OrgRole;
+  title: string;
+  status: string;
+  pendingSetup: boolean;
+  assignedPatients: number;
+  addedAt: string;
+};
+export type AccountCreated = {
+  id: string;
+  userId: string;
+  newAccount: boolean;
+  setupCode?: string | null;
+  setupCodeExpiresAt?: string | null;
+  inviteEmailed: boolean;
+};
+export type CareAssignment = {
+  id: string;
+  userId: string;
+  name: string;
+  role: OrgRole;
+  assignedAt: string;
+};
+export type OrgPatient = {
+  id: string;
+  name: string;
+  dob?: string | null;
+  mobile: string;
+  email: string;
+  conditions: string[];
+  notes: string;
+  doctor: string;
+  medicalHistory: string;
+  hasLogin: boolean;
+  loginPendingSetup: boolean;
+  canMarkOwnDoses: boolean;
+  careTeam: CareAssignment[];
+  medicineCount: number;
+  dueToday: number;
+  takenToday: number;
+  missedToday: number;
+  lowStock: number;
+  myRole: OrgRole;
+};
+export type OrgPatientInput = {
+  name: string;
+  dob?: string;
+  mobile?: string;
+  email?: string;
+  conditions: string[];
+  notes: string;
+  doctor: string;
+  medicalHistory: string;
+  createLogin: boolean;
+  canMarkOwnDoses: boolean;
+};
+export type OrgDashboard = {
+  patients: number;
+  unassignedPatients: number;
+  staffByRole: Record<OrgRole, number>;
+  pendingSetup: number;
+  dosesToday: number;
+  takenToday: number;
+  missedToday: number;
+  skippedToday: number;
+  needsAttention: { kind: string; title: string; detail: string; patientId?: string | null }[];
+  recentActivity: AuditEntry[];
 };
 export type PatientAttachment = {
   name: string;
@@ -161,7 +261,7 @@ export type Medicine = {
 /** One entry in a medicine's stock trail. */
 export type RefillEntry = {
   id: string;
-  kind: "initial" | "opening" | "refill" | "adjustment";
+  kind: "initial" | "opening" | "refill" | "adjustment" | "dose_taken" | "dose_undone";
   quantity: number;
   unit: string;
   stockAfter: number;
@@ -247,7 +347,7 @@ export type Dose = {
 /** One audit-trail entry: who did what, when and why. */
 export type AuditEntry = {
   id: string;
-  entityType: "dose" | "medicine";
+  entityType: "dose" | "medicine" | "patient" | "organization" | "member" | "assignment" | "family";
   entityId: string;
   medicineId?: string | null;
   patientId?: string | null;
