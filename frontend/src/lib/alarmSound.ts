@@ -82,6 +82,7 @@ async function loadCustomSound(): Promise<Blob | null> {
 let ctx: AudioContext | null = null;
 let stopFn: (() => void) | null = null;
 let vibrateTimer: number | null = null;
+let vibrationGeneration = 0;
 
 /** True once audio has been unlocked by a user gesture in this session. */
 export const audioUnlocked = () => !!ctx && ctx.state === "running";
@@ -164,10 +165,10 @@ const PATTERNS: Record<
 
 /** Starts the vibration loop (if enabled and supported). */
 function startVibration() {
+  const generation = ++vibrationGeneration;
   let native = false;
-  let stopped = false;
   const pulse = () => {
-    if (stopped) return;
+    if (generation !== vibrationGeneration) return;
     if (native) {
       void import("@capacitor/haptics")
         .then(({ Haptics }) => Haptics.vibrate({ duration: 900 }))
@@ -180,13 +181,14 @@ function startVibration() {
   };
   void import("@capacitor/core")
     .then(({ Capacitor }) => {
+      if (generation !== vibrationGeneration) return;
       native = Capacitor.isNativePlatform();
       if (!native && !("vibrate" in navigator)) return;
       pulse();
       vibrateTimer = window.setInterval(pulse, 3200);
     })
     .catch(() => {
-      if (!("vibrate" in navigator)) return;
+      if (generation !== vibrationGeneration || !("vibrate" in navigator)) return;
       pulse();
       vibrateTimer = window.setInterval(pulse, 3200);
     });
@@ -248,6 +250,7 @@ export async function startAlarm(prefs: AlarmPrefs = loadAlarmPrefs()): Promise<
 
 /** Stops sound and vibration. */
 export function stopAlarm() {
+  vibrationGeneration++;
   stopFn?.();
   stopFn = null;
   if (vibrateTimer !== null) {
