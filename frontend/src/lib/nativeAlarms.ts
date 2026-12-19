@@ -73,7 +73,10 @@ export async function syncNativeAlarms(
     return;
 
   const prefs = loadAlarmPrefs();
-  const channel = CHANNELS[prefs.tone] || CHANNELS.chime;
+  const baseChannel = CHANNELS[prefs.tone] || CHANNELS.chime;
+  // Android notification channel vibration is immutable after creation. Use a distinct
+  // channel ID for each vibration preference so changing the toggle takes effect.
+  const channel = { ...baseChannel, id: `${baseChannel.id}-${prefs.vibrate ? "vibrate" : "silent"}` };
   await LocalNotifications.createChannel({
     id: channel.id,
     name: channel.name,

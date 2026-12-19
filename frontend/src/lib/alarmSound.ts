@@ -5,7 +5,7 @@
  * - A custom sound chosen by the user is stored on this device only (IndexedDB) and looped.
  * - Browsers only allow sound after the user has interacted with the page once; `unlockAudio()`
  *   is called from a tap (e.g. "Allow alarm sound on this device").
- * - Vibration uses navigator.vibrate where supported (Android browsers; not iPhone).
+ * - Vibration uses Capacitor's native haptics in the Android app, with navigator.vibrate as a browser fallback.
  */
 
 /** Built-in tone ids and labels. */
@@ -82,6 +82,7 @@ async function loadCustomSound(): Promise<Blob | null> {
 let ctx: AudioContext | null = null;
 let stopFn: (() => void) | null = null;
 let vibrateTimer: number | null = null;
+let vibrationGeneration = 0;
 
 /** True once audio has been unlocked by a user gesture in this session. */
 export const audioUnlocked = () => !!ctx && ctx.state === "running";
@@ -164,10 +165,33 @@ const PATTERNS: Record<
 
 /** Starts the vibration loop (if enabled and supported). */
 function startVibration() {
-  if (!("vibrate" in navigator)) return;
-  const pulse = () => navigator.vibrate([600, 250, 600, 250, 900]);
-  pulse();
-  vibrateTimer = window.setInterval(pulse, 3200);
+  const generation = ++vibrationGeneration;
+  let native = false;
+  const pulse = () => {
+    if (generation !== vibrationGeneration) return;
+    if (native) {
+      void import("@capacitor/haptics")
+        .then(({ Haptics }) => Haptics.vibrate({ duration: 900 }))
+        .catch(() => {
+          if ("vibrate" in navigator) navigator.vibrate([600, 250, 600, 250, 900]);
+        });
+    } else if ("vibrate" in navigator) {
+      navigator.vibrate([600, 250, 600, 250, 900]);
+    }
+  };
+  void import("@capacitor/core")
+    .then(({ Capacitor }) => {
+      if (generation !== vibrationGeneration) return;
+      native = Capacitor.isNativePlatform();
+      if (!native && !("vibrate" in navigator)) return;
+      pulse();
+      vibrateTimer = window.setInterval(pulse, 3200);
+    })
+    .catch(() => {
+      if (generation !== vibrationGeneration || !("vibrate" in navigator)) return;
+      pulse();
+      vibrateTimer = window.setInterval(pulse, 3200);
+    });
 }
 
 /**
@@ -226,6 +250,7 @@ export async function startAlarm(prefs: AlarmPrefs = loadAlarmPrefs()): Promise<
 
 /** Stops sound and vibration. */
 export function stopAlarm() {
+  vibrationGeneration++;
   stopFn?.();
   stopFn = null;
   if (vibrateTimer !== null) {
