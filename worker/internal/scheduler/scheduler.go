@@ -231,6 +231,13 @@ RETURNING "Id"`, userID, kind, scheduled).Scan(&id)
 }
 
 func (s *Scheduler) sendToUser(ctx context.Context, userID, title, body, kind, doseID string) error {
+	var alertMode string
+	if err := s.db.QueryRowContext(ctx, `SELECT COALESCE("AlertMode", 'notification') FROM "Users" WHERE "Id"=$1`, userID).Scan(&alertMode); err != nil {
+		return fmt.Errorf("read user alert mode: %w", err)
+	}
+	if alertMode == "alarm" {
+		return nil
+	}
 	rows, err := s.db.QueryContext(ctx, `SELECT "Id","Endpoint","P256dh","Auth" FROM "PushSubscriptions" WHERE "UserId"=$1`, userID)
 	if err != nil { return err }
 	defer rows.Close()

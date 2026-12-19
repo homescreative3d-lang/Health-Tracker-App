@@ -263,7 +263,8 @@ public class NotificationScheduler(IServiceScopeFactory scopes, ILogger<Notifica
 
         db.Notifications.Add(new AppNotification { UserId = user.Id, Type = "refill_low", Title = "Refill reminder", Message = $"{medicine.Name} for {patient.Name} has {medicine.SupplyCount} doses remaining. Refill threshold: {medicine.RefillThreshold} doses.", DataJson = JsonSerializer.Serialize(new { medicineId = medicine.Id, medicineName = medicine.Name, patientId = patient.Id, patientName = patient.Name, dosesRemaining = medicine.SupplyCount, refillThreshold = medicine.RefillThreshold }) });
         await db.SaveChangesAsync(cancellationToken);
-        await push.SendToUsersAsync([user.Id], "Refill reminder", $"{medicine.Name} for {patient.Name} has {medicine.SupplyCount} doses remaining. Refill threshold: {medicine.RefillThreshold} doses.", "refill_low", null, cancellationToken, medicine.Form);
+        if (!string.Equals(user.AlertMode, "alarm", StringComparison.OrdinalIgnoreCase))
+            await push.SendToUsersAsync([user.Id], "Refill reminder", $"{medicine.Name} for {patient.Name} has {medicine.SupplyCount} doses remaining. Refill threshold: {medicine.RefillThreshold} doses.", "refill_low", null, cancellationToken, medicine.Form);
     }
 
     /// <summary>
@@ -273,13 +274,14 @@ public class NotificationScheduler(IServiceScopeFactory scopes, ILogger<Notifica
     private static async Task Deliver(AppDbContext db, Guid userId, Patient patient, Medicine medicine, DoseEvent dose, string title, string body, string type, DateTimeOffset occurrenceUtc, IPushNotificationService push, CancellationToken cancellationToken)
     {
         occurrenceUtc = occurrenceUtc.ToUniversalTime();
-        var sent = await push.SendToUsersAsync([userId], title, body, type, dose.Id, cancellationToken, medicine.Form);
+        var pushEnabled = !string.Equals(user.AlertMode, "alarm", StringComparison.OrdinalIgnoreCase);
+        var sent = !pushEnabled || await push.SendToUsersAsync([userId], title, body, type, dose.Id, cancellationToken, medicine.Form);
         var delivery = await db.NotificationDeliveries.SingleAsync(item => item.UserId == userId && item.DoseEventId == dose.Id && item.Type == type && item.ScheduledFor == occurrenceUtc, cancellationToken);
-        delivery.SentAt = sent ? DateTimeOffset.UtcNow : null;
-        delivery.Status = sent ? "sent" : "failed";
-        delivery.Error = sent ? null : "No active browser push subscription or delivery failed.";
-        db.Notifications.Add(new AppNotification { UserId = userId, Type = type, Title = title, Message = body, DataJson = JsonSerializer.Serialize(new { doseId = dose.Id, patientId = patient.Id, medicineId = medicine.Id, medicineForm = medicine.Form, type, deliveryStatus = sent ? "sent" : "failed" }) });
-        if (!sent)
+        delivery.SentAt = pushEnabled && sent ? DateTimeOffset.UtcNow : null;
+        delivery.Status = !pushEnabled ? "skipped" : sent ? "sent" : "failed";
+        delivery.Error = !pushEnabled ? "Push disabled by alarm-only preference." : sent ? null : "No active browser push subscription or delivery failed.";
+        db.Notifications.Add(new AppNotification { UserId = userId, Type = type, Title = title, Message = body, DataJson = JsonSerializer.Serialize(new { doseId = dose.Id, patientId = patient.Id, medicineId = medicine.Id, medicineForm = medicine.Form, type, deliveryStatus = !pushEnabled ? "skipped" : sent ? "sent" : "failed" }) });
+        if (pushEnabled && !sent)
         {
             // One "not delivered" notice per dose and alert type, not one per retry.
             var failureAlreadyRecorded = await db.Notifications.AnyAsync(notification =>
