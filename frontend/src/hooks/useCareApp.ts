@@ -23,6 +23,7 @@ import { err } from "../lib/errors";
 import { HUB_TABS, type HubTab } from "../components/navigation/navItems";
 import type { DoseAction } from "../components/DoseRow";
 import { useHashRoute } from "./useHashRoute";
+import { Capacitor } from "@capacitor/core";
 import { useToast } from "./useToast";
 
 /** Top-level screens outside the signed-in hub. */
@@ -57,7 +58,11 @@ const DOSE_REFRESH_MS = 60_000;
 export function useCareApp() {
   // Signed-out visitors start on the landing page; reset links open the reset form.
   const [screen, setScreen] = useState<Screen>(
-    new URLSearchParams(window.location.search).has("reset") ? "reset" : "landing",
+    new URLSearchParams(window.location.search).has("reset")
+      ? "reset"
+      : Capacitor.isNativePlatform()
+        ? "login"
+        : "landing",
   );
   const [authMode, setAuthMode] = useState<"signin" | "signup">("signin");
   const [planLoading, setPlanLoading] = useState(false);
@@ -102,7 +107,7 @@ export function useCareApp() {
     setEditing(null);
     setNotificationOpen(false);
     setGuide(false);
-    setScreen("landing");
+    setScreen(Capacitor.isNativePlatform() ? "login" : "landing");
   }, []);
 
   /**

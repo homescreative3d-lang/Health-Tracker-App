@@ -1,4 +1,5 @@
 import { CareAppContext } from "./hooks/CareAppContext";
+import { Capacitor } from "@capacitor/core";
 import { useCareApp } from "./hooks/useCareApp";
 import { TopBar } from "./components/TopBar";
 import { SplashScreen } from "./components/SplashScreen";
@@ -50,7 +51,7 @@ export default function App() {
         <a className="skip-link" href="#main">
           Skip to content
         </a>
-        <TopBar />
+        {!(Capacitor.isNativePlatform() && app.screen === "login") && <TopBar />}
         <main id="main" className={app.screen === "hub" ? "main main-hub" : "main"}>
           {app.screen === "login" && (
             <LoginScreen

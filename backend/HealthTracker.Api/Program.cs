@@ -23,7 +23,11 @@ builder.Services.AddAuthorization();
 builder.Services.AddCors(options => options.AddPolicy("web", policy => policy
     .WithOrigins(
         (builder.Configuration["Frontend:Url"] ?? "https://healthsteady.netlify.app").TrimEnd('/'),
-        (builder.Configuration["Frontend:LocalUrl"] ?? "http://localhost:5173").TrimEnd('/'))
+        (builder.Configuration["Frontend:LocalUrl"] ?? "http://localhost:5173").TrimEnd('/'),
+        // Capacitor Android WebView origin. Without this, API calls from the native shell
+        // are blocked by the browser CORS layer even though the API is reachable.
+        "https://localhost",
+        "http://localhost")
     .AllowAnyHeader()
     .AllowAnyMethod()
     .AllowCredentials()));
