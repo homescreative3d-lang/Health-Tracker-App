@@ -31,10 +31,12 @@ The bridge is implemented in `src/hooks/useNativeNotificationActions.ts`. It is 
 
 ## Web and native release compatibility
 
-1. A web-only release may update compatible React screens and business workflows without rebuilding the APK.
-2. A change to the native bridge contract, Capacitor plugin configuration, Android manifest or Kotlin/Java implementation requires a new Android release.
-3. Keep bridge action IDs and payload fields backward-compatible. If a breaking change is unavoidable, introduce a versioned contract and retain support for the minimum installed APK version during rollout.
-4. Keep server-side authorisation and validation in the API. Never treat a WebView/native bridge event as proof of user identity or permission.
+1. The current Capacitor configuration packages `frontend/dist` into the APK. A hosted web deployment updates browser users, but does not update the bundled web assets in an already-installed Android APK.
+2. Until remote web delivery/live updates are implemented, web bundle changes must be included in a new Android APK. Backend/API deployments can remain independent when the API contract is compatible.
+3. A change to the native bridge contract, Capacitor plugin configuration, Android manifest or Kotlin/Java implementation also requires a new Android release.
+4. A future remote web-delivery mechanism must include signed/verified assets, version compatibility checks, rollback, offline fallback and a minimum supported native bridge version.
+5. Keep bridge action IDs and payload fields backward-compatible. If a breaking change is unavoidable, introduce a versioned contract and retain support for the minimum installed APK version during rollout.
+6. Keep server-side authorisation and validation in the API. Never treat a WebView/native bridge event as proof of user identity or permission.
 
 ## Current scope and follow-up
 
