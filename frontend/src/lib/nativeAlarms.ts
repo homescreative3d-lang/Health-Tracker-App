@@ -21,6 +21,20 @@ export async function isNativeApp(): Promise<boolean> {
   }
 }
 
+/** Cancels only Tended-managed medication reminders (used on sign-out and schedule reset). */
+export async function clearNativeAlarms(): Promise<void> {
+  if (!(await isNativeApp())) return;
+  const { LocalNotifications } = await import("@capacitor/local-notifications");
+  const pending = await LocalNotifications.getPending();
+  const tendedPending = pending.notifications.filter(
+    (n) => n.actionTypeId === "TENDED_DOSE" || (n.channelId || "").startsWith("tended-alarm-"),
+  );
+  if (tendedPending.length)
+    await LocalNotifications.cancel({
+      notifications: tendedPending.map((n) => ({ id: n.id })),
+    });
+}
+
 /** Android channel per built-in tone (sound files live in android/app/src/main/res/raw). */
 const CHANNELS: Record<string, { id: string; sound: string; name: string }> = {
   chime: {
