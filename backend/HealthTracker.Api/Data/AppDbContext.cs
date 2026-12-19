@@ -19,6 +19,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
     public DbSet<AppNotification> Notifications => Set<AppNotification>();
     public DbSet<PushSubscription> PushSubscriptions => Set<PushSubscription>();
     public DbSet<NotificationDelivery> NotificationDeliveries => Set<NotificationDelivery>();
+    public DbSet<NotificationRuntimeConfig> NotificationRuntimeConfigs => Set<NotificationRuntimeConfig>();
     public DbSet<PasswordResetToken> PasswordResetTokens => Set<PasswordResetToken>();
     public DbSet<ServerSetting> ServerSettings => Set<ServerSetting>();
     public DbSet<MedicalRecord> MedicalRecords => Set<MedicalRecord>();
