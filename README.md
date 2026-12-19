@@ -115,8 +115,8 @@ Tended uses Capacitor to package the shared React application as an Android app.
 
 ### Update model
 
-- Compatible React UI and web workflow changes can be deployed without rebuilding the APK.
-- API/backend changes can be deployed independently when the API contract remains compatible.
+- Browser web deployments update the hosted web application. The current Capacitor configuration bundles `frontend/dist` into the APK, so an already-installed Android app does **not** receive web-only changes from a web deployment by itself.
+- Until a secure remote web-delivery/live-update mechanism is implemented, web bundle changes must also be packaged into a new APK for Android users. API/backend changes can be deployed independently when the API contract remains compatible.
 - Native bridge, Capacitor plugin, Android manifest or Kotlin/Java changes require a new Android release.
 - Keep native bridge action IDs and payloads backward-compatible with already-installed APKs.
 
