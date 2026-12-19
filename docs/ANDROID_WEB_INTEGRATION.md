@@ -24,7 +24,7 @@ The bridge is implemented in `src/hooks/useNativeNotificationActions.ts`. It is 
 
 ## Reminder lifecycle safety
 
-- Reminder synchronisation cancels only notifications owned by Tended's `TENDED_DOSE` action type or `tended-alarm-*` channels. It must not cancel unrelated notifications scheduled by other features or plugins.
+- Reminder synchronisation cancels only notifications tagged with Tended reminder metadata (`extra.tendedReminder` or the legacy `extra.doseId`). It must not cancel unrelated notifications scheduled by other features or plugins.
 - Signing out clears Tended-managed medication reminders so another account cannot see reminders belonging to the previous session.
 - The API remains authoritative: a notification action fetches the current dose and uses the shared action path. If the dose has already been taken, skipped or changed, the API's normal validation applies.
 - Reminder delivery is subject to Android notification permissions, exact-alarm/background restrictions and manufacturer-specific battery behaviour. The UI must not promise guaranteed delivery when permissions are denied or the OS restricts execution.
