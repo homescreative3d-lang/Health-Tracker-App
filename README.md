@@ -1,10 +1,10 @@
 # Tended Health Tracker
 
-TENDED is a medication and family-care tracker built with React, ASP.NET Core 8 (LTS), EF Core and PostgreSQL.
+TENDED is a medication and family-care tracker built with React, ASP.NET Core 10 (LTS), EF Core and PostgreSQL.
 
 ## Run locally on Windows
 
-Prerequisites: Git, Docker Desktop, .NET 8 SDK, Node.js 20+, and npm.
+Prerequisites: Git, Docker Desktop, .NET 10 SDK, Node.js 20+, and npm.
 
 ### 1. Start a local PostgreSQL database
 
