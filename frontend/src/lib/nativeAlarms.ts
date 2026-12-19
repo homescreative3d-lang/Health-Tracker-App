@@ -22,7 +22,28 @@ export async function isNativeApp(): Promise<boolean> {
 }
 
 /** Android channel per built-in tone (sound files live in android/app/src/main/res/raw). */
-const CHANNELS: Record<string, { id: string; sound: string; name: string }> = {
+
+/** A snoozed native reminder is persisted so the regular alarm sync does not cancel it. */
+export type NativeSnooze = {
+  doseId: string;
+  patientName: string;
+  medName: string;
+  doseAmount?: string;
+  at: number;
+};
+const SNOOZES_KEY = "tended.nativeAlarmSnoozes";
+
+export function saveNativeSnooze(snooze: NativeSnooze): void {
+  try {
+    const existing = JSON.parse(localStorage.getItem(SNOOZES_KEY) || "[]") as NativeSnooze[];
+    const next = existing.filter((item) => item.doseId !== snooze.doseId && item.at > Date.now());
+    next.push(snooze);
+    localStorage.setItem(SNOOZES_KEY, JSON.stringify(next));
+  } catch {
+    localStorage.setItem(SNOOZES_KEY, JSON.stringify([snooze]));
+  }
+}
+\nconst CHANNELS: Record<string, { id: string; sound: string; name: string }> = {
   chime: {
     id: "tended-alarm-chime",
     sound: "tended_chime.wav",
@@ -131,11 +152,33 @@ export async function syncNativeAlarms(
         channelId: channel.id,
         sound: channel.sound,
         actionTypeId: "TENDED_DOSE",
-        extra: { doseId: dose.id },
+        extra: { doseId: dose.id, patientName, medName: dose.medName, doseAmount: dose.doseAmount },
         ongoing: false,
         autoCancel: true,
       });
     }
+  }
+  // Preserve explicit snoozes across the 30-second full schedule refresh.
+  try {
+    const snoozes = JSON.parse(localStorage.getItem(SNOOZES_KEY) || "[]") as NativeSnooze[];
+    const activeSnoozes = snoozes.filter((s) => s.at > now);
+    localStorage.setItem(SNOOZES_KEY, JSON.stringify(activeSnoozes));
+    for (const snooze of activeSnoozes) {
+      items.push({
+        id: slotId(`snooze:${snooze.doseId}`, snooze.at),
+        title: `⏰ ${snooze.medName}${snooze.doseAmount ? `: take ${snooze.doseAmount}` : ""}`,
+        body: `${snooze.patientName ? snooze.patientName + " · " : ""}Snoozed reminder`,
+        schedule: { at: new Date(snooze.at), allowWhileIdle: true },
+        channelId: channel.id,
+        sound: channel.sound,
+        actionTypeId: "TENDED_DOSE",
+        extra: { doseId: snooze.doseId, patientName: snooze.patientName, medName: snooze.medName, doseAmount: snooze.doseAmount },
+        ongoing: false,
+        autoCancel: true,
+      });
+    }
+  } catch {
+    // A malformed local snooze cache must not prevent normal reminders from being scheduled.
   }
   items.sort((a, b) => +a.schedule!.at! - +b.schedule!.at!);
   if (items.length) await LocalNotifications.schedule({ notifications: items.slice(0, 60) });
