@@ -27,7 +27,7 @@ export async function clearNativeAlarms(): Promise<void> {
   const { LocalNotifications } = await import("@capacitor/local-notifications");
   const pending = await LocalNotifications.getPending();
   const tendedPending = pending.notifications.filter(
-    (n) => n.actionTypeId === "TENDED_DOSE" || (n.channelId || "").startsWith("tended-alarm-"),
+    (n) => n.extra?.tendedReminder === true || typeof n.extra?.doseId === "string",
   );
   if (tendedPending.length)
     await LocalNotifications.cancel({
@@ -119,7 +119,7 @@ export async function syncNativeAlarms(
   // Only replace Tended medication reminders. Do not cancel unrelated notifications
   // another feature or native plugin may have scheduled.
   const tendedPending = pending.notifications.filter(
-    (n) => n.actionTypeId === "TENDED_DOSE" || (n.channelId || "").startsWith("tended-alarm-"),
+    (n) => n.extra?.tendedReminder === true || typeof n.extra?.doseId === "string",
   );
   if (tendedPending.length)
     await LocalNotifications.cancel({
@@ -150,7 +150,7 @@ export async function syncNativeAlarms(
         channelId: channel.id,
         sound: channel.sound,
         actionTypeId: "TENDED_DOSE",
-        extra: { doseId: dose.id },
+        extra: { doseId: dose.id, tendedReminder: true },
         ongoing: false,
         autoCancel: true,
       });
