@@ -61,7 +61,7 @@ public interface IDoseService
 /// <param name="access">Patient access rules.</param>
 /// <param name="notifier">Care-team notifications (optional so unit tests can omit it).</param>
 /// <param name="audit">Audit trail (optional so unit tests can omit it).</param>
-public class DoseService(AppDbContext db, IPatientAccessService access, ICareTeamNotifier? notifier = null, IAuditTrail? audit = null) : IDoseService
+public class DoseService(AppDbContext db, IPatientAccessService access, ICareTeamNotifier? notifier = null, IAuditTrail? audit = null, DoseWindowSettings? windowSettings = null) : IDoseService
 {
     /// <inheritdoc />
     public async Task<List<DoseResponse>> Get(Guid uid, DateOnly date, Guid? patientId)
@@ -170,8 +170,9 @@ public class DoseService(AppDbContext db, IPatientAccessService access, ICareTea
         var scheduled = ScheduledAt(x.Dose, Zone(x.OwnerTimeZone));
         if (now < scheduled.AddMinutes(-DoseSchedule.EarlyActionMinutes))
             throw new InvalidOperationException($"This dose can be taken from {DoseSchedule.EarlyActionMinutes} minutes before its scheduled time.");
-        if (now > scheduled.AddHours(1))
-            throw new InvalidOperationException("This dose is locked. It can only be marked taken within 1 hour of the scheduled time.");
+        var window = await Window();
+        if (now > scheduled + window)
+            throw new InvalidOperationException($"This dose can no longer be marked: doses can be recorded up to {window.TotalHours:0.##} hours after their scheduled time.");
         var (perDose, unit) = DoseQuantity.Parse(x.Medicine.DoseAmount, x.Medicine.Form);
         if (x.Medicine.StockQuantity < perDose)
             throw new InvalidOperationException($"Not enough {x.Medicine.Name} left ({DoseQuantity.Format(x.Medicine.StockQuantity, unit)}). Record a refill first.");
@@ -195,8 +196,9 @@ public class DoseService(AppDbContext db, IPatientAccessService access, ICareTea
         var scheduled = ScheduledAt(x.Dose, Zone(x.OwnerTimeZone));
         if (now < scheduled.AddMinutes(-DoseSchedule.EarlyActionMinutes))
             throw new InvalidOperationException($"This dose can be skipped from {DoseSchedule.EarlyActionMinutes} minutes before its scheduled time.");
-        if (now > scheduled.AddHours(1))
-            throw new InvalidOperationException("This dose is locked after 1 hour.");
+        var window = await Window();
+        if (now > scheduled + window)
+            throw new InvalidOperationException($"This dose is locked after {window.TotalHours:0.##} hours.");
         x.Dose.Status = "skipped";
         x.Dose.SkipReason = string.IsNullOrWhiteSpace(reason) ? "Skipped by user" : reason.Trim();
         x.Dose.ActionedByUserId = uid;
@@ -266,8 +268,9 @@ public class DoseService(AppDbContext db, IPatientAccessService access, ICareTea
         var now = DateTimeOffset.UtcNow;
         var scheduled = ScheduledAt(x.Dose, Zone(x.OwnerTimeZone));
         // Reschedules can be undone any time the moved dose is still open; take/skip only within the window.
-        if (x.Dose.Status != "rescheduled" && now > scheduled.AddHours(1))
-            throw new InvalidOperationException("This dose is locked after 1 hour.");
+        var window = await Window();
+        if (x.Dose.Status != "rescheduled" && now > scheduled + window)
+            throw new InvalidOperationException($"This dose is locked after {window.TotalHours:0.##} hours.");
         var previous = x.Dose.Status;
         // Undoing a reschedule removes the moved dose (only while it hasn't been actioned).
         if (x.Dose.Status == "rescheduled")
@@ -366,6 +369,9 @@ public class DoseService(AppDbContext db, IPatientAccessService access, ICareTea
 
         return (d, m, p, tz);
     }
+
+    /// <summary>Current configurable action window, defaulting to twelve hours in tests or if unavailable.</summary>
+    async Task<TimeSpan> Window() => windowSettings is null ? DoseWindowSettings.Default : await windowSettings.GetAsync();
 
     /// <summary>Absolute scheduled instant of a dose.</summary>
     static DateTimeOffset ScheduledAt(DoseEvent d, TimeZoneInfo tz) => DoseSchedule.ScheduledAt(d.Date, d.Time, tz);
