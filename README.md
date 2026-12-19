@@ -102,28 +102,27 @@ The active tab lives in the URL hash (`#/medicines`), so the Back button moves b
 
 Every endpoint shows its summary, parameters and possible response codes, generated from the XML doc comments.
 
-## Android app (next step)
+## Android app
 
-The web UI is built to be wrapped unchanged with [Capacitor](https://capacitorjs.com/):
-- Layouts respect safe-area insets (`viewport-fit=cover`).
-- Touch targets are at least 44px.
-- Navigation is hash-based, so the Android back button maps to `history.back()`.
-- The token store is isolated in `api/tokenStore.ts`.
+Tended uses Capacitor to package the shared React application as an Android app. The web application remains the shared interface for web, phone and tablet; the native Android layer provides operating-system capabilities such as medication alarms and notification actions.
 
-Suggested follow-up PR:
+- The app opens directly on login/signup instead of the public landing page.
+- The React layout adapts to phones (bottom navigation), tablets (icon rail) and desktop (sidebar).
+- The Android shell uses the same React screens and business workflows as the web application.
+- Native medication reminders are scheduled through Capacitor Local Notifications.
+- Android notification actions are handled by the shared web dose workflow: **Taken** records the action through the API, **Snooze** schedules a replacement reminder five minutes later, and tapping a reminder opens Today.
+- Signing out clears Tended-managed pending medication reminders. Reminder sync only replaces Tended-owned notifications and leaves unrelated notifications intact.
 
-```bash
-cd frontend
-npm i @capacitor/core @capacitor/cli @capacitor/android
-npx cap init Tended com.tended.app --web-dir dist
-npm run build && npx cap add android && npx cap open android
-```
+### Update model
 
-Then:
-- Replace `tokenStore` with `@capacitor/preferences` or secure storage.
-- Use `@capacitor/push-notifications` (FCM), because Web Push isn't available in Android WebViews.
-- Add the app's origin (`capacitor://localhost` / `https://localhost`) to the API CORS policy.
+- Browser web deployments update the hosted web application. The current Capacitor configuration bundles `frontend/dist` into the APK, so an already-installed Android app does **not** receive web-only changes from a web deployment by itself.
+- Until a secure remote web-delivery/live-update mechanism is implemented, web bundle changes must also be packaged into a new APK for Android users. API/backend changes can be deployed independently when the API contract remains compatible.
+- Native bridge, Capacitor plugin, Android manifest or Kotlin/Java changes require a new Android release.
+- Keep native bridge action IDs and payloads backward-compatible with already-installed APKs.
 
+Android notification delivery depends on user permission and Android OS/device background restrictions. Exact alarms and background execution must be tested on supported Android versions and device manufacturers; delivery cannot be guaranteed when permissions are denied or the OS restricts the app.
+
+See [Android/web integration contract](docs/ANDROID_WEB_INTEGRATION.md) for the bridge behaviour, release compatibility rules and remaining work.
 ## Push notifications
 
 Push works without any setup. On first start, the API generates a Web Push (VAPID) key pair and stores it in the `ServerSettings` table, so every instance and every restart uses the same keys. The private key never leaves the server.

@@ -8,6 +8,7 @@ import { Toast } from "./components/Toast";
 import { ConfirmHost } from "./components/ConfirmHost";
 import { AlarmOverlay } from "./components/AlarmOverlay";
 import { useAlarms } from "./hooks/useAlarms";
+import { useNativeNotificationActions } from "./hooks/useNativeNotificationActions";
 import { LoginScreen } from "./screens/auth/LoginScreen";
 import { ForgotScreen } from "./screens/auth/ForgotScreen";
 import { ResetScreen } from "./screens/auth/ResetScreen";
@@ -28,6 +29,7 @@ import { blank } from "./constants/options";
 export default function App() {
   const app = useCareApp();
   const alarms = useAlarms(app.user, app.patients, (p) => app.canActOnDoses(p));
+  useNativeNotificationActions(app.patients, app.doseAction, () => app.setTab("today"));
 
   if (app.loading) return <SplashScreen />;
 

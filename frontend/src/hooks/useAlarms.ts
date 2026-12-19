@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, type Dose, type Patient, type User } from "../api";
 import { scheduledAt, today } from "../lib/dates";
-import { syncNativeAlarms } from "../lib/nativeAlarms";
+import { clearNativeAlarms, syncNativeAlarms } from "../lib/nativeAlarms";
 
 /** How reminders reach the user (account-wide, from notification settings). */
 export type AlertMode = "notification" | "alarm" | "both";
@@ -73,6 +73,11 @@ export function useAlarms(user: User | null, patients: Patient[], canAct: (p: Pa
     window.addEventListener("tended:settings-changed", onChange);
     return () => window.removeEventListener("tended:settings-changed", onChange);
   }, [loadTiming]);
+
+  // Do not leave medication alarms active after the account signs out.
+  useEffect(() => {
+    if (!user) void clearNativeAlarms().catch(() => {});
+  }, [user?.id]);
 
   const ringing = timing && timing.alertMode !== "notification";
 
