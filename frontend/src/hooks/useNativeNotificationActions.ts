@@ -56,7 +56,7 @@ export function useNativeNotificationActions(
                   channelId: notification.channelId || "tended-alarm-chime-vibrate",
                   sound: notification.sound,
                   actionTypeId: "TENDED_DOSE",
-                  extra: { doseId },
+                  extra: { doseId, tendedReminder: true },
                   autoCancel: true,
                 },
               ],
