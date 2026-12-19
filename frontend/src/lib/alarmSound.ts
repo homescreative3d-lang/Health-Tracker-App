@@ -5,7 +5,7 @@
  * - A custom sound chosen by the user is stored on this device only (IndexedDB) and looped.
  * - Browsers only allow sound after the user has interacted with the page once; `unlockAudio()`
  *   is called from a tap (e.g. "Allow alarm sound on this device").
- * - Vibration uses navigator.vibrate where supported (Android browsers; not iPhone).
+ * - Vibration uses Capacitor's native haptics in the Android app, with navigator.vibrate as a browser fallback.
  */
 
 /** Built-in tone ids and labels. */
@@ -164,10 +164,32 @@ const PATTERNS: Record<
 
 /** Starts the vibration loop (if enabled and supported). */
 function startVibration() {
-  if (!("vibrate" in navigator)) return;
-  const pulse = () => navigator.vibrate([600, 250, 600, 250, 900]);
-  pulse();
-  vibrateTimer = window.setInterval(pulse, 3200);
+  let native = false;
+  let stopped = false;
+  const pulse = () => {
+    if (stopped) return;
+    if (native) {
+      void import("@capacitor/haptics")
+        .then(({ Haptics }) => Haptics.vibrate({ duration: 900 }))
+        .catch(() => {
+          if ("vibrate" in navigator) navigator.vibrate([600, 250, 600, 250, 900]);
+        });
+    } else if ("vibrate" in navigator) {
+      navigator.vibrate([600, 250, 600, 250, 900]);
+    }
+  };
+  void import("@capacitor/core")
+    .then(({ Capacitor }) => {
+      native = Capacitor.isNativePlatform();
+      if (!native && !("vibrate" in navigator)) return;
+      pulse();
+      vibrateTimer = window.setInterval(pulse, 3200);
+    })
+    .catch(() => {
+      if (!("vibrate" in navigator)) return;
+      pulse();
+      vibrateTimer = window.setInterval(pulse, 3200);
+    });
 }
 
 /**
