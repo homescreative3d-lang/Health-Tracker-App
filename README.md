@@ -1,10 +1,10 @@
 # Tended Health Tracker
 
-TENDED is a medication and family-care tracker built with React, ASP.NET Core 8 (LTS), EF Core and PostgreSQL.
+TENDED is a medication and family-care tracker built with React, ASP.NET Core 10 (LTS), EF Core and PostgreSQL.
 
 ## Run locally on Windows
 
-Prerequisites: Git, Docker Desktop, .NET 8 SDK, Node.js 20+, and npm.
+Prerequisites: Git, Docker Desktop, .NET 10 SDK, Node.js 20+, and npm.
 
 ### 1. Start a local PostgreSQL database
 
@@ -224,3 +224,8 @@ Never enable both schedulers at the same time. The .NET scheduler checks the fla
 - The API targets .NET 8 LTS and supports a local PostgreSQL + Vite development setup.
 
 Push notification timing is best-effort at approximately five-second scheduler intervals in the .NET fallback. A notification cannot be guaranteed at the exact millisecond, and delivery while the app is closed depends on a valid push subscription, browser/OS support, and notification permissions.
+
+
+## Dose action window
+
+The API allows a dose to be marked taken or skipped for up to 12 hours after its scheduled time by default. Operators can change this through the `ServerSettings` row with key `doses.actionWindowHours` (valid range: 1–72 hours). The setting is cached for one minute. Undo uses the same window; undoing a reschedule remains available while the moved dose has not been actioned.

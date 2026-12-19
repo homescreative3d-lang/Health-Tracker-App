@@ -5,6 +5,8 @@ import { SplashScreen } from "./components/SplashScreen";
 import { LandingScreen } from "./screens/landing/LandingScreen";
 import { Toast } from "./components/Toast";
 import { ConfirmHost } from "./components/ConfirmHost";
+import { AlarmOverlay } from "./components/AlarmOverlay";
+import { useAlarms } from "./hooks/useAlarms";
 import { LoginScreen } from "./screens/auth/LoginScreen";
 import { ForgotScreen } from "./screens/auth/ForgotScreen";
 import { ResetScreen } from "./screens/auth/ResetScreen";
@@ -24,6 +26,7 @@ import { blank } from "./constants/options";
  */
 export default function App() {
   const app = useCareApp();
+  const alarms = useAlarms(app.user, app.patients, (p) => app.canActOnDoses(p));
 
   if (app.loading) return <SplashScreen />;
 
@@ -129,6 +132,17 @@ export default function App() {
         )}
         <Toast toast={app.toast} onDismiss={app.dismissToast} />
         <ConfirmHost />
+        {alarms.active && (
+          <AlarmOverlay
+            alarm={alarms.active}
+            onSnooze={alarms.snooze}
+            onDismiss={alarms.dismiss}
+            onAct={async (action) => {
+              await app.doseAction(alarms.active!.dose, action === "taken" ? "taken" : "skip");
+              alarms.dismiss();
+            }}
+          />
+        )}
       </div>
     </CareAppContext.Provider>
   );

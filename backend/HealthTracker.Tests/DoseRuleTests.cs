@@ -62,15 +62,14 @@ public class DoseRuleTests
     }
 
     [Fact]
-    public async Task CanTakeUpToThirtyMinutesEarly()
+    public async Task CannotTakeTwentyMinutesBeforeScheduled()
     {
         var now = TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow, TimeZoneInfo.FindSystemTimeZoneById("Asia/Kolkata"));
         var scheduled = now.AddMinutes(20);
         var date = DateOnly.FromDateTime(scheduled.DateTime);
         var time = TimeOnly.FromDateTime(scheduled.DateTime).ToString("HH:mm");
         var x = Setup(date, time);
-        var d = await x.Svc.Take(x.User, x.DoseId);
-        Assert.Equal("taken", d.Status);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => x.Svc.Take(x.User, x.DoseId));
     }
 
     [Fact]
@@ -86,11 +85,24 @@ public class DoseRuleTests
     }
 
     [Fact]
-    public async Task LocksAfterOneHour()
+    public async Task CanTakeWithinTwelveHourActionWindow()
     {
         var now = TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow, TimeZoneInfo.FindSystemTimeZoneById("Asia/Kolkata"));
-        var date = DateOnly.FromDateTime(now.DateTime);
-        var time = TimeOnly.FromTimeSpan(now.TimeOfDay.Subtract(TimeSpan.FromMinutes(70))).ToString("HH:mm");
+        var scheduled = now.AddMinutes(-70);
+        var date = DateOnly.FromDateTime(scheduled.DateTime);
+        var time = TimeOnly.FromDateTime(scheduled.DateTime).ToString("HH:mm");
+        var x = Setup(date, time);
+        var d = await x.Svc.Take(x.User, x.DoseId);
+        Assert.Equal("taken", d.Status);
+    }
+
+    [Fact]
+    public async Task LocksAfterTwelveHourActionWindow()
+    {
+        var now = TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow, TimeZoneInfo.FindSystemTimeZoneById("Asia/Kolkata"));
+        var scheduled = now.AddHours(-13);
+        var date = DateOnly.FromDateTime(scheduled.DateTime);
+        var time = TimeOnly.FromDateTime(scheduled.DateTime).ToString("HH:mm");
         var x = Setup(date, time);
         await Assert.ThrowsAsync<InvalidOperationException>(() => x.Svc.Take(x.User, x.DoseId));
     }

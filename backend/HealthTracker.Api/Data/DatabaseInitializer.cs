@@ -23,6 +23,8 @@ public static class DatabaseInitializer
         await EnsureSchemaAsync(db);
         await BackfillStockAsync(db);
         await MigrateNotificationRuntimeConfigAsync(db);
+        if (db.Database.IsNpgsql())
+            await db.Database.ExecuteSqlRawAsync("""ALTER TABLE "Users" ADD COLUMN IF NOT EXISTS "AlertMode" text NOT NULL DEFAULT 'notification';""");
     }
 
     /// <summary>

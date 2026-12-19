@@ -218,7 +218,7 @@ public class NotificationScheduler(IServiceScopeFactory scopes, ILogger<Notifica
             var occurrenceUtc = scheduledUtc.AddMinutes(-user.NotificationLeadMinutes + slot * repeatMinutes).ToUniversalTime();
             if (occurrenceUtc <= now && await Reserve(db, user.Id, dose.Id, "reminder", occurrenceUtc, cancellationToken))
             {
-                await Deliver(db, user.Id, patient, medicine, dose, "Medicine reminder", $"{medicine.Name} ({medicine.Strength}) for {patient.Name} is due at {timeOfDay}{label}.", "dose_reminder", occurrenceUtc, push, cancellationToken);
+                await Deliver(db, user, patient, medicine, dose, "Medicine reminder", $"{medicine.Name} ({medicine.Strength}) for {patient.Name} is due at {timeOfDay}{label}.", "dose_reminder", occurrenceUtc, push, cancellationToken);
             }
         }
 
@@ -226,7 +226,7 @@ public class NotificationScheduler(IServiceScopeFactory scopes, ILogger<Notifica
         // (it used to be sent only if a pass happened in the exact minute of the dose).
         if (user.FinalNotificationEnabled && minutesUntilDose <= 0 && minutesUntilDose > -60.0 && await Reserve(db, user.Id, dose.Id, "final", scheduledUtc, cancellationToken))
         {
-            await Deliver(db, user.Id, patient, medicine, dose, "Medicine due now", $"{medicine.Name} ({medicine.Strength}) for {patient.Name} is due now{label}.", "dose_final", scheduledUtc, push, cancellationToken);
+            await Deliver(db, user, patient, medicine, dose, "Medicine due now", $"{medicine.Name} ({medicine.Strength}) for {patient.Name} is due now{label}.", "dose_final", scheduledUtc, push, cancellationToken);
         }
 
         if (minutesUntilDose <= 0 && dose.Status == "pending")
@@ -238,7 +238,7 @@ public class NotificationScheduler(IServiceScopeFactory scopes, ILogger<Notifica
 
         if (minutesUntilDose <= -1.0 && dose.Status == "missed" && await Reserve(db, user.Id, dose.Id, "missed", scheduledUtc, cancellationToken))
         {
-            await Deliver(db, user.Id, patient, medicine, dose, "Dose missed", $"{medicine.Name} ({medicine.Strength}) for {patient.Name} was not marked taken at {timeOfDay}{label}.", "dose_missed", scheduledUtc, push, cancellationToken);
+            await Deliver(db, user, patient, medicine, dose, "Dose missed", $"{medicine.Name} ({medicine.Strength}) for {patient.Name} was not marked taken at {timeOfDay}{label}.", "dose_missed", scheduledUtc, push, cancellationToken);
         }
     }
 
@@ -263,23 +263,26 @@ public class NotificationScheduler(IServiceScopeFactory scopes, ILogger<Notifica
 
         db.Notifications.Add(new AppNotification { UserId = user.Id, Type = "refill_low", Title = "Refill reminder", Message = $"{medicine.Name} for {patient.Name} has {medicine.SupplyCount} doses remaining. Refill threshold: {medicine.RefillThreshold} doses.", DataJson = JsonSerializer.Serialize(new { medicineId = medicine.Id, medicineName = medicine.Name, patientId = patient.Id, patientName = patient.Name, dosesRemaining = medicine.SupplyCount, refillThreshold = medicine.RefillThreshold }) });
         await db.SaveChangesAsync(cancellationToken);
-        await push.SendToUsersAsync([user.Id], "Refill reminder", $"{medicine.Name} for {patient.Name} has {medicine.SupplyCount} doses remaining. Refill threshold: {medicine.RefillThreshold} doses.", "refill_low", null, cancellationToken, medicine.Form);
+        if (!string.Equals(user.AlertMode, "alarm", StringComparison.OrdinalIgnoreCase))
+            await push.SendToUsersAsync([user.Id], "Refill reminder", $"{medicine.Name} for {patient.Name} has {medicine.SupplyCount} doses remaining. Refill threshold: {medicine.RefillThreshold} doses.", "refill_low", null, cancellationToken, medicine.Form);
     }
 
     /// <summary>
     /// Sends a reserved reminder via Web Push, records the delivery outcome and stores the in-app
     /// notification (plus a "not delivered" notice when push fails).
     /// </summary>
-    private static async Task Deliver(AppDbContext db, Guid userId, Patient patient, Medicine medicine, DoseEvent dose, string title, string body, string type, DateTimeOffset occurrenceUtc, IPushNotificationService push, CancellationToken cancellationToken)
+    private static async Task Deliver(AppDbContext db, AppUser user, Patient patient, Medicine medicine, DoseEvent dose, string title, string body, string type, DateTimeOffset occurrenceUtc, IPushNotificationService push, CancellationToken cancellationToken)
     {
+        var userId = user.Id;
         occurrenceUtc = occurrenceUtc.ToUniversalTime();
-        var sent = await push.SendToUsersAsync([userId], title, body, type, dose.Id, cancellationToken, medicine.Form);
+        var pushEnabled = !string.Equals(user.AlertMode, "alarm", StringComparison.OrdinalIgnoreCase);
+        var sent = !pushEnabled || await push.SendToUsersAsync([userId], title, body, type, dose.Id, cancellationToken, medicine.Form);
         var delivery = await db.NotificationDeliveries.SingleAsync(item => item.UserId == userId && item.DoseEventId == dose.Id && item.Type == type && item.ScheduledFor == occurrenceUtc, cancellationToken);
-        delivery.SentAt = sent ? DateTimeOffset.UtcNow : null;
-        delivery.Status = sent ? "sent" : "failed";
-        delivery.Error = sent ? null : "No active browser push subscription or delivery failed.";
-        db.Notifications.Add(new AppNotification { UserId = userId, Type = type, Title = title, Message = body, DataJson = JsonSerializer.Serialize(new { doseId = dose.Id, patientId = patient.Id, medicineId = medicine.Id, medicineForm = medicine.Form, type, deliveryStatus = sent ? "sent" : "failed" }) });
-        if (!sent)
+        delivery.SentAt = pushEnabled && sent ? DateTimeOffset.UtcNow : null;
+        delivery.Status = !pushEnabled ? "skipped" : sent ? "sent" : "failed";
+        delivery.Error = !pushEnabled ? "Push disabled by alarm-only preference." : sent ? null : "No active browser push subscription or delivery failed.";
+        db.Notifications.Add(new AppNotification { UserId = userId, Type = type, Title = title, Message = body, DataJson = JsonSerializer.Serialize(new { doseId = dose.Id, patientId = patient.Id, medicineId = medicine.Id, medicineForm = medicine.Form, type, deliveryStatus = !pushEnabled ? "skipped" : sent ? "sent" : "failed" }) });
+        if (pushEnabled && !sent)
         {
             // One "not delivered" notice per dose and alert type, not one per retry.
             var failureAlreadyRecorded = await db.Notifications.AnyAsync(notification =>
