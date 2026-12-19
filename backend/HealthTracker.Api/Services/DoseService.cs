@@ -168,8 +168,8 @@ public class DoseService(AppDbContext db, IPatientAccessService access, ICareTea
         var x = await Event(uid, id);
         var now = DateTimeOffset.UtcNow;
         var scheduled = ScheduledAt(x.Dose, Zone(x.OwnerTimeZone));
-        if (now < scheduled.AddMinutes(-DoseSchedule.EarlyActionMinutes))
-            throw new InvalidOperationException($"This dose can be taken from {DoseSchedule.EarlyActionMinutes} minutes before its scheduled time.");
+        if (now < scheduled)
+            throw new InvalidOperationException("This dose cannot be taken before its scheduled time.");
         var window = await Window();
         if (now > scheduled + window)
             throw new InvalidOperationException($"This dose can no longer be marked: doses can be recorded up to {window.TotalHours:0.##} hours after their scheduled time.");
@@ -194,8 +194,8 @@ public class DoseService(AppDbContext db, IPatientAccessService access, ICareTea
         var x = await Event(uid, id);
         var now = DateTimeOffset.UtcNow;
         var scheduled = ScheduledAt(x.Dose, Zone(x.OwnerTimeZone));
-        if (now < scheduled.AddMinutes(-DoseSchedule.EarlyActionMinutes))
-            throw new InvalidOperationException($"This dose can be skipped from {DoseSchedule.EarlyActionMinutes} minutes before its scheduled time.");
+        if (now < scheduled)
+            throw new InvalidOperationException("This dose cannot be skipped before its scheduled time.");
         var window = await Window();
         if (now > scheduled + window)
             throw new InvalidOperationException($"This dose is locked after {window.TotalHours:0.##} hours.");
