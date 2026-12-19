@@ -4,6 +4,7 @@ import { api, enablePush, notificationPermission, type NotificationSettingsData 
 import { err } from "../../lib/errors";
 import { timeZones } from "../../constants/options";
 import { Field } from "../../components/Field";
+import { AlarmSettings } from "./AlarmSettings";
 import { useCare } from "../../hooks/CareAppContext";
 
 const DEFAULTS: NotificationSettingsData = {
@@ -11,6 +12,7 @@ const DEFAULTS: NotificationSettingsData = {
   leadMinutes: 15,
   repeatMinutes: 5,
   finalNotificationEnabled: true,
+  alertMode: "notification",
 };
 
 /**
@@ -280,6 +282,7 @@ export function NotificationSettings() {
         );
       const updated = await api.saveNotificationSettings(s);
       setS((v) => ({ ...v, ...updated }));
+      window.dispatchEvent(new Event("tended:settings-changed"));
       setSaved(true);
       window.setTimeout(() => setSaved(false), 1800);
       return "Notification settings saved.";
@@ -317,6 +320,10 @@ export function NotificationSettings() {
           <p className="muted">Applies to every patient you can see.</p>
         </div>
       </div>
+      <AlarmSettings
+        mode={s.alertMode ?? "notification"}
+        onModeChange={(alertMode) => setS((current) => ({ ...current, alertMode }))}
+      />
       <div className="form-grid">
         <Field label="Time zone">
           <select

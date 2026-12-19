@@ -265,6 +265,7 @@ export type NotificationSettingsData = {
   leadMinutes: number;
   repeatMinutes: number;
   finalNotificationEnabled: boolean;
+  alertMode?: "notification" | "alarm" | "both";
   vapidPublicKey?: string | null;
   /** Server has both VAPID keys. */
   pushConfigured?: boolean;
