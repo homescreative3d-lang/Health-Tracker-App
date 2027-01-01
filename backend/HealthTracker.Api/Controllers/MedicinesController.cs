@@ -1,4 +1,5 @@
 using System.Text.Json;
+using HealthTracker.Api.Infrastructure;
 using HealthTracker.Api.Contracts;
 using HealthTracker.Api.Data;
 using HealthTracker.Api.Domain;
@@ -58,6 +59,7 @@ public class MedicinesController(AppDbContext db, IPatientAccessService access, 
             return BadRequest(new { message = "Refill threshold must be disabled for non-recurring medicines." });
         var m = new Medicine
         {
+            Id = Clock.NewId(),
             PatientId = p.Id
         };
         Apply(m, r);
@@ -70,7 +72,7 @@ public class MedicinesController(AppDbContext db, IPatientAccessService access, 
         await StampFirstDoseTime(m, p, null);
         m.StockUnit = unit;
         m.StockQuantity = qty;
-        m.LastRefillAt = DateTimeOffset.UtcNow;
+        m.LastRefillAt = Clock.UtcNow;
         StockPlanner.SyncDoses(m);
         db.Medicines.Add(m);
         db.RefillLogs.Add(new RefillLog { MedicineId = m.Id, PatientId = p.Id, Kind = "initial", Quantity = qty, Unit = unit, StockAfter = qty, ActorUserId = CurrentUserId, ActorName = await ActorName(), Note = "First fill" });

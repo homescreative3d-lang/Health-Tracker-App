@@ -33,11 +33,13 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
     public DbSet<PatientAssignment> PatientAssignments => Set<PatientAssignment>();
     public DbSet<SupportTicket> SupportTickets => Set<SupportTicket>();
     public DbSet<EmailCode> EmailCodes => Set<EmailCode>();
+    public DbSet<SyncedOperation> SyncedOperations => Set<SyncedOperation>();
 
     /// <summary>Configures unique and lookup indexes.</summary>
     protected override void OnModelCreating(ModelBuilder b)
     {
         b.Entity<ServerSetting>().HasKey(x => x.Key);
+        b.Entity<SyncedOperation>().HasKey(x => new { x.UserId, x.Id });
         b.Entity<MedicalRecord>().HasIndex(x => x.PatientId);
         b.Entity<AuditLog>().HasIndex(x => new { x.PatientId, x.At });
         b.Entity<AuditLog>().HasIndex(x => x.MedicineId);

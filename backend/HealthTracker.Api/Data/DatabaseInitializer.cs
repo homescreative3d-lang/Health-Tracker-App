@@ -22,6 +22,7 @@ public static class DatabaseInitializer
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         await EnsureSchemaAsync(db);
         await SignInSchema.EnsureAsync(db);
+        await SyncSchema.EnsureAsync(db);
         await EnterpriseSchema.EnsureAsync(db, scope.ServiceProvider.GetService<ILoggerFactory>()?.CreateLogger("EnterpriseSchema"));
         await BackfillStockAsync(db);
         await ScheduleVersionMigration.RunAsync(db, scope.ServiceProvider.GetService<ILoggerFactory>()?.CreateLogger("ScheduleVersionMigration"));

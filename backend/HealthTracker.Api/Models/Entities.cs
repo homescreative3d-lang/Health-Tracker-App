@@ -1,3 +1,5 @@
+using HealthTracker.Api.Infrastructure;
+
 namespace HealthTracker.Api.Models;
 /// <summary>A registered account (caregiver or self-managing patient), with reminder preferences.</summary>
 public class AppUser
@@ -14,6 +16,10 @@ public class AppUser
     public int NotificationRepeatMinutes { get; set; } = 5;
     public bool FinalNotificationEnabled { get; set; } = true;
     public string AlertMode { get; set; } = "notification";
+    /// <summary>Sessions started before this are refused (set when the password is reset).</summary>
+    public DateTimeOffset? SessionsValidFrom { get; set; }
+    /// <summary>Data is kept on the server too. Only people who use Tended alone can turn it off.</summary>
+    public bool CloudSync { get; set; } = true;
     /// <summary>Object-storage key of the photo (not a URL; signed URLs are generated per response).</summary>
     public string? ProfileImageUrl { get; set; }
     /// <summary>Phone in E.164 format with country code, e.g. +919845012345 (optional).</summary>
@@ -349,7 +355,7 @@ public class MedicalRecord
     /// <summary>True when the content came from AI extraction (always reviewed by a person before saving).</summary>
     public bool AiExtracted { get; set; }
     public Guid CreatedByUserId { get; set; }
-    public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
+    public DateTimeOffset CreatedAt { get; set; } = Clock.UtcNow;
     public DateTimeOffset UpdatedAt { get; set; } = DateTimeOffset.UtcNow;
 }
 
@@ -377,7 +383,7 @@ public class AuditLog
     public string Summary { get; set; } = "";
     /// <summary>JSON with before/after values.</summary>
     public string DetailsJson { get; set; } = "{}";
-    public DateTimeOffset At { get; set; } = DateTimeOffset.UtcNow;
+    public DateTimeOffset At { get; set; } = Clock.UtcNow;
     /// <summary>The organisation the change (or view) belongs to, for the organisation's audit log.</summary>
     public Guid? OrganizationId { get; set; }
 }
@@ -421,7 +427,7 @@ public class RefillLog
     public Guid ActorUserId { get; set; }
     public string ActorName { get; set; } = "";
     /// <summary>When the stock was obtained (user-supplied, defaults to now).</summary>
-    public DateTimeOffset At { get; set; } = DateTimeOffset.UtcNow;
+    public DateTimeOffset At { get; set; } = Clock.UtcNow;
 }
 
 /// <summary>One AI scan attempt, used to enforce the per-user daily limit.</summary>
@@ -433,3 +439,16 @@ public class AiScanLog
     public bool Succeeded { get; set; }
 }
 
+/// <summary>A change a phone sent, kept so that sending it again has no effect.</summary>
+public class SyncedOperation
+{
+    /// <summary>Id the phone gave the change.</summary>
+    public Guid Id { get; set; }
+    public Guid UserId { get; set; }
+    /// <summary>HTTP status and body of the first answer.</summary>
+    public int Status { get; set; }
+    public string Response { get; set; } = "";
+    /// <summary>Someone else had already recorded something different.</summary>
+    public bool Conflict { get; set; }
+    public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
+}

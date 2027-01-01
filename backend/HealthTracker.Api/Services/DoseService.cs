@@ -1,3 +1,4 @@
+using HealthTracker.Api.Infrastructure;
 using HealthTracker.Api.Contracts;
 using HealthTracker.Api.Data;
 using HealthTracker.Api.Domain;
@@ -166,7 +167,9 @@ public class DoseService(AppDbContext db, IPatientAccessService access, ICareTea
     public async Task<DoseResponse> Take(Guid uid, Guid id)
     {
         var x = await Event(uid, id);
-        var now = DateTimeOffset.UtcNow;
+        if (await AlreadyRecorded(x.Dose, x.Medicine, x.Patient, uid, "taken"))
+            return Map(x.Dose, x.Medicine, x.Patient);
+        var now = Clock.UtcNow;
         var scheduled = ScheduledAt(x.Dose, Zone(x.OwnerTimeZone));
         // Doses may be recorded from a short while before their time (BUG-11; it was lost in a merge).
         if (now < scheduled.AddMinutes(-DoseSchedule.EarlyActionMinutes))
@@ -194,7 +197,9 @@ public class DoseService(AppDbContext db, IPatientAccessService access, ICareTea
     public async Task<DoseResponse> Skip(Guid uid, Guid id, string reason)
     {
         var x = await Event(uid, id);
-        var now = DateTimeOffset.UtcNow;
+        if (await AlreadyRecorded(x.Dose, x.Medicine, x.Patient, uid, "skipped", reason))
+            return Map(x.Dose, x.Medicine, x.Patient);
+        var now = Clock.UtcNow;
         var scheduled = ScheduledAt(x.Dose, Zone(x.OwnerTimeZone));
         if (now < scheduled.AddMinutes(-DoseSchedule.EarlyActionMinutes))
             throw new InvalidOperationException($"This dose can be skipped from {DoseSchedule.EarlyActionMinutes} minutes before its scheduled time.");
@@ -223,7 +228,7 @@ public class DoseService(AppDbContext db, IPatientAccessService access, ICareTea
         if (!TimeOnly.TryParseExact(targetTime, "HH:mm", out _))
             throw new InvalidOperationException("Choose a valid time.");
         var zone = Zone(x.OwnerTimeZone);
-        if (DoseSchedule.ScheduledAt(date, targetTime, zone) <= DateTimeOffset.UtcNow)
+        if (DoseSchedule.ScheduledAt(date, targetTime, zone) <= Clock.UtcNow)
             throw new InvalidOperationException("Choose a time later than now.");
         if (date == x.Dose.Date && targetTime == x.Dose.Time)
             throw new InvalidOperationException("Pick a different date or time.");
@@ -236,6 +241,7 @@ public class DoseService(AppDbContext db, IPatientAccessService access, ICareTea
         x.Dose.ActionedByUserId = uid;
         var moved = new DoseEvent
         {
+            Id = Clock.NewId(),
             PatientId = x.Patient.Id,
             MedicineId = x.Medicine.Id,
             Date = date,
@@ -267,7 +273,9 @@ public class DoseService(AppDbContext db, IPatientAccessService access, ICareTea
     public async Task<DoseResponse> Undo(Guid uid, Guid id)
     {
         var x = await Event(uid, id);
-        var now = DateTimeOffset.UtcNow;
+        if (await AlreadyRecorded(x.Dose, x.Medicine, x.Patient, uid, "open"))
+            return Map(x.Dose, x.Medicine, x.Patient);
+        var now = Clock.UtcNow;
         var scheduled = ScheduledAt(x.Dose, Zone(x.OwnerTimeZone));
         // Reschedules can be undone any time the moved dose is still open; take/skip only within the window.
         var window = await Window();
@@ -327,7 +335,7 @@ public class DoseService(AppDbContext db, IPatientAccessService access, ICareTea
     /// Deterministic id for a scheduled slot, so a virtual future dose keeps the same id when it is
     /// later stored (stable React keys, no duplicates).
     /// </summary>
-    private static Guid VirtualId(Guid patientId, Guid medicineId, DateOnly date, string time)
+    internal static Guid VirtualId(Guid patientId, Guid medicineId, DateOnly date, string time)
     {
         var bytes = System.Security.Cryptography.MD5.HashData(System.Text.Encoding.UTF8.GetBytes($"{patientId}|{medicineId}|{date:yyyy-MM-dd}|{time}"));
         return new Guid(bytes);
@@ -362,11 +370,49 @@ public class DoseService(AppDbContext db, IPatientAccessService access, ICareTea
     /// <summary>Marks a pending dose as missed once its scheduled time has passed.</summary>
     void ApplyCurrentState(DoseEvent d, TimeZoneInfo tz)
     {
-        if (d.Status == "pending" && DateTimeOffset.UtcNow > ScheduledAt(d, tz))
+        if (d.Status == "pending" && Clock.UtcNow > ScheduledAt(d, tz))
         {
             d.Status = "missed";
-            d.MissedAt ??= DateTimeOffset.UtcNow;
+            d.MissedAt ??= Clock.UtcNow;
         }
+    }
+
+    /// <summary>
+    /// For a dose recorded offline: true when it must not be applied again. Two people may have recorded
+    /// the same dose, and only they know whether it was given once or twice, so the first record stays,
+    /// the second goes into the change history, and the care team is asked to check.
+    /// </summary>
+    async Task<bool> AlreadyRecorded(DoseEvent d, Medicine m, Patient p, Guid uid, string wanted, string? reason = null)
+    {
+        if (Clock.Synced is not { Base: { Length: > 0 } seen } synced)
+            return false;
+        var status = d.Status is "pending" or "missed" ? "open" : d.Status;
+        if (status == seen)
+            return false;
+        // The same person on two phones, or both agree that nothing was recorded.
+        if (status == wanted && (d.ActionedByUserId == uid || status == "open"))
+            return true;
+        synced.Conflict = true;
+        var me = await db.Users.Where(u => u.Id == uid).Select(u => u.DisplayName).FirstOrDefaultAsync() ?? "Someone";
+        var other = await db.Users.Where(u => u.Id == d.ActionedByUserId).Select(u => u.DisplayName).FirstOrDefaultAsync() ?? "Someone";
+        static string Say(string s) => s switch { "open" => "not recorded", "rescheduled" => "moved", _ => s };
+        var summary = $"{m.Name}, {Slot(d.Date, d.Time)}: {other} recorded {Say(status)}, and {me} recorded {Say(wanted)} while offline";
+        await Audit(uid, d, m, "conflict", summary, reason);
+        await db.SaveChangesAsync();
+        if (notifier is not null)
+            await notifier.NotifyAsync(p, "dose_conflict", "Check this dose",
+                $"{summary}. Please check with each other what was given to {p.Name}.",
+                new { doseId = d.Id, patientId = p.Id, patientName = p.Name, medicineName = m.Name, date = d.Date.ToString("yyyy-MM-dd"), time = d.Time });
+        return true;
+    }
+
+    /// <summary>The dose a phone recorded offline, when the server hadn't created its row yet.</summary>
+    async Task<DoseEvent?> FromSlot(Guid uid)
+    {
+        if (Clock.Synced?.Slot?.Split('|') is not [var medicine, var day, var time] || !Guid.TryParse(medicine, out var medicineId) || !DateOnly.TryParse(day, out var date))
+            return null;
+        var dose = await Materialize(uid, medicineId, date, time);
+        return await db.DoseEvents.SingleAsync(x => x.Id == dose.Id);
     }
 
     /// <summary>
@@ -376,17 +422,17 @@ public class DoseService(AppDbContext db, IPatientAccessService access, ICareTea
     /// <param name="id">Dose id.</param>
     async Task<(DoseEvent Dose, Medicine Medicine, Patient Patient, string OwnerTimeZone)> Event(Guid uid, Guid id)
     {
-        var d = await db.DoseEvents.SingleOrDefaultAsync(x => x.Id == id) ?? throw new KeyNotFoundException("Dose not found.");
+        var d = await db.DoseEvents.SingleOrDefaultAsync(x => x.Id == id) ?? await FromSlot(uid) ?? throw new KeyNotFoundException("Dose not found.");
         var p = await db.Patients.SingleOrDefaultAsync(x => x.Id == d.PatientId) ?? throw new KeyNotFoundException("Patient not found.");
         if (!await access.CanAccessPatientAsync(uid, p.Id))
             throw new UnauthorizedAccessException("You do not have access to this dose.");
         var m = await db.Medicines.SingleOrDefaultAsync(x => x.Id == d.MedicineId && x.PatientId == p.Id) ?? throw new KeyNotFoundException("Medicine not found.");
         var owner = await db.Users.FindAsync(p.UserId);
         var tz = owner?.TimeZoneId ?? DoseSchedule.DefaultTimeZoneId;
-        if (d.Status == "pending" && DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow, Zone(tz)).DateTime) == d.Date && DateTimeOffset.UtcNow > ScheduledAt(d, Zone(tz)))
+        if (d.Status == "pending" && DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(Clock.UtcNow, Zone(tz)).DateTime) == d.Date && Clock.UtcNow > ScheduledAt(d, Zone(tz)))
         {
             d.Status = "missed";
-            d.MissedAt ??= DateTimeOffset.UtcNow;
+            d.MissedAt ??= Clock.UtcNow;
         }
 
         return (d, m, p, tz);

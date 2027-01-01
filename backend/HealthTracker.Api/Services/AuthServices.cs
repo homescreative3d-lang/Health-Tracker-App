@@ -26,7 +26,7 @@ public interface ITokenService
 /// HMAC-SHA256 JWT issuer configured by <c>Jwt:Key</c>, <c>Jwt:Issuer</c> and <c>Jwt:Audience</c>.
 /// </summary>
 /// <param name="c">Application configuration.</param>
-public class TokenService(IConfiguration c) : ITokenService
+public class TokenService(IConfiguration c, IHttpContextAccessor? http = null) : ITokenService
 {
     /// <inheritdoc />
     public string Create(AppUser u)
@@ -38,9 +38,13 @@ public class TokenService(IConfiguration c) : ITokenService
             new Claim(JwtRegisteredClaimNames.Sub, u.Id.ToString()),
             new Claim(ClaimTypes.NameIdentifier, u.Id.ToString()),
             new Claim(ClaimTypes.Email, u.Email),
-            new Claim(ClaimTypes.Name, u.DisplayName)
+            new Claim(ClaimTypes.Name, u.DisplayName),
+            new Claim(JwtRegisteredClaimNames.Iat, DateTimeOffset.UtcNow.ToUnixTimeSeconds().ToString(), ClaimValueTypes.Integer64)
         };
-        return new JwtSecurityTokenHandler().WriteToken(new JwtSecurityToken(c["Jwt:Issuer"] ?? "HealthTracker", c["Jwt:Audience"] ?? "HealthTrackerWeb", claims, expires: DateTime.UtcNow.AddHours(8), signingCredentials: creds));
+        // The phone app refreshes medicine alarms while it is closed. With an 8-hour session it stopped
+        // hearing about changed medicines overnight, so its session lasts, and is renewed while in use.
+        var expires = string.Equals(http?.HttpContext?.Request.Headers["X-Tended-App"].ToString(), "android", StringComparison.Ordinal) ? DateTime.UtcNow.AddDays(60) : DateTime.UtcNow.AddHours(8);
+        return new JwtSecurityTokenHandler().WriteToken(new JwtSecurityToken(c["Jwt:Issuer"] ?? "HealthTracker", c["Jwt:Audience"] ?? "HealthTrackerWeb", claims, expires: expires, signingCredentials: creds));
     }
 }
 

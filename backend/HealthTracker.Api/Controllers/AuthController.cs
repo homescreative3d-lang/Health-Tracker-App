@@ -141,6 +141,19 @@ public class AuthController(IAuthService auth, IEmailCodes codes, IGoogleTokenVe
         }
     }
 
+    /// <summary>Swaps a session that still works for a new one, so a phone in use stays signed in.</summary>
+    /// <response code="200">A new token.</response>
+    /// <response code="401">The session has ended.</response>
+    [Authorize]
+    [HttpPost("renew")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    public async Task<IActionResult> Renew([FromServices] ITokenService tokens)
+    {
+        var user = await db.Users.SingleOrDefaultAsync(x => x.Id == CurrentUserId && !x.IsDeleted);
+        return user is null ? Unauthorized() : Ok(new { token = tokens.Create(user) });
+    }
+
     /// <summary>
     /// Returns the signed-in user.
     /// </summary>

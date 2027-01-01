@@ -32,6 +32,7 @@ public static class ServiceRegistration
         services.AddScoped<IFeatureFlags, FeatureFlags>();
         services.AddScoped<IPatientLinker, PatientLinker>();
         services.AddScoped<IAiScanQuota, AiScanQuota>();
+        services.AddHttpContextAccessor();
         services.AddScoped<ITokenService, TokenService>();
         services.AddScoped<IAuthService, AuthService>();
         services.AddScoped<IEmailCodes, EmailCodes>();
