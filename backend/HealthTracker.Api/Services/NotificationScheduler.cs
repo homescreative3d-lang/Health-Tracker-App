@@ -136,6 +136,10 @@ public class NotificationScheduler(IServiceScopeFactory scopes, ILogger<Notifica
             var patients = await db.Patients.Where(patient => !patient.IsArchived &&
                 ((patient.OrganizationId == null && ownerIds.Contains(patient.UserId)) || patient.LinkedUserId == user.Id || assignedIds.Contains(patient.Id)))
                 .ToListAsync(cancellationToken);
+            // With sync off the server's copy is out of date, and a reminder worked out from it could ask
+            // someone to take a dose they already took. Their phone rings instead.
+            if (!user.CloudSync)
+                patients.RemoveAll(patient => patient.UserId == user.Id && patient.OrganizationId == null);
             foreach (var patient in patients)
             {
                 var medicines = await db.Medicines.Where(medicine => medicine.PatientId == patient.Id).ToListAsync(cancellationToken);
@@ -165,6 +169,7 @@ public class NotificationScheduler(IServiceScopeFactory scopes, ILogger<Notifica
                             {
                                 dose = new DoseEvent
                                 {
+                                    Id = DoseService.VirtualId(patient.Id, medicine.Id, localDate, doseTime),
                                     PatientId = patient.Id,
                                     MedicineId = medicine.Id,
                                     Date = localDate,

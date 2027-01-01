@@ -51,7 +51,27 @@ public class EnterpriseTests
         new(db, new PatientAccessService(db), new PasswordHasher<AppUser>(), mail ?? new NoEmail(), Config) { ControllerContext = As(as_) };
 
     private static AuthService Auth(AppDbContext db) =>
-        new(db, new PasswordHasher<AppUser>(), new TokenService(Config), new StubStorage(), new PatientLinker(db, new NoPush()));
+        new(db, new PasswordHasher<AppUser>(), new TokenService(Config), new StubStorage(), new PatientLinker(db, new NoPush()), new StubCodes(db), new NoGoogle());
+
+    /// <summary>Accepts any code; <see cref="SignInTests"/> covers the real one.</summary>
+    private sealed class StubCodes(AppDbContext db) : IEmailCodes
+    {
+        public bool CanSend => true;
+        public async Task<EmailCodeSentResponse> SendAsync(EmailCode pending, CancellationToken ct = default)
+        {
+            db.EmailCodes.Add(pending);
+            await db.SaveChangesAsync(ct);
+            return new(pending.Id, pending.Email, 15);
+        }
+        public Task<EmailCodeSentResponse> ResendAsync(Guid id, CancellationToken ct = default) => throw new NotSupportedException();
+        public async Task<EmailCode> RedeemAsync(Guid id, string code, CancellationToken ct = default) => (await db.EmailCodes.FindAsync([id], ct))!;
+    }
+
+    private sealed class NoGoogle : IGoogleTokenVerifier
+    {
+        public string? ClientId => null;
+        public Task<GoogleIdentity> VerifyAsync(string credential, CancellationToken ct = default) => throw new NotSupportedException();
+    }
 
     private sealed class StubStorage : INeonObjectStorage
     {
@@ -81,7 +101,9 @@ public class EnterpriseTests
     public async Task NewSignUpsNeverGetEnterpriseAccess()
     {
         var db = NewDb();
-        var res = await Auth(db).Register(new RegisterRequest("new@example.com", "password123", "New Person"));
+        var auth = Auth(db);
+        var sent = await auth.Register(new RegisterRequest("new@example.com", "password123", "New Person", ConfirmEmail: true));
+        var res = await auth.ConfirmEmail(new ConfirmEmailRequest(sent.ConfirmationId, ""));
         Assert.False(res.User.EnterpriseAccess);
         Assert.False(db.Users.Single().EnterpriseAccess);
     }

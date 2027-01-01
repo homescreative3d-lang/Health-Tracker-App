@@ -147,6 +147,7 @@ public class AccountController(AppDbContext db, INeonObjectStorage storage, IAut
         {
             user.IsDeleted = true;
             user.DeletedAt = DateTimeOffset.UtcNow;
+            user.GoogleSubject = null;
         }
 
         foreach (var linked in await db.Patients.Where(p => p.LinkedUserId == userId).ToListAsync())

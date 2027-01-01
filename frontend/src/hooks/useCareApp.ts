@@ -248,11 +248,19 @@ export function useCareApp() {
   );
 
   // Restore an existing session on first load; an expired one says so and offers sign-in.
+  // Any other failure (no internet, server starting) keeps the session: clearing it would also
+  // delete every medicine alarm stored by the Android app.
   useEffect(() => {
     if (!tokenStore.get()) return setLoading(false);
+    const reload = () => window.location.reload();
     loadSession()
-      .catch((e) => (e instanceof ApiError && e.status === 401 ? signedOut() : resetSession()))
+      .catch((e) => {
+        if (e instanceof ApiError && e.status === 401) return signedOut();
+        flash("Can't reach Tended. You're still signed in. Check your internet and try again.", true);
+        window.addEventListener("online", reload, { once: true });
+      })
       .finally(() => setLoading(false));
+    return () => window.removeEventListener("online", reload);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 

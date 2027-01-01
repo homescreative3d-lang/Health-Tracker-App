@@ -1,4 +1,5 @@
 using System.Text.Json;
+using HealthTracker.Api.Infrastructure;
 using HealthTracker.Api.Contracts;
 using HealthTracker.Api.Data;
 using HealthTracker.Api.Models;
@@ -121,7 +122,7 @@ public class MedicalRecordsController(
     public async Task<IActionResult> Create(Guid patientId, MedicalRecordRequest r)
     {
         var patient = await access.GetAccessiblePatientAsync(CurrentUserId, patientId);
-        var record = new MedicalRecord { PatientId = patientId, CreatedByUserId = CurrentUserId };
+        var record = new MedicalRecord { Id = Clock.NewId(), PatientId = patientId, CreatedByUserId = CurrentUserId };
         var error = await Apply(record, r);
         if (error is not null)
             return BadRequestMessage(error);
@@ -156,7 +157,7 @@ public class MedicalRecordsController(
         var error = await Apply(record, r);
         if (error is not null)
             return BadRequestMessage(error);
-        record.UpdatedAt = DateTimeOffset.UtcNow;
+        record.UpdatedAt = Clock.UtcNow;
         await db.SaveChangesAsync();
         return Ok(Map(record));
     }

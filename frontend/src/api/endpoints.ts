@@ -5,6 +5,7 @@ import type {
   StockPlan,
   CareTeamMember,
   AuthResult,
+  CodeSent,
   Dose,
   Family,
   FamilyUser,
@@ -41,17 +42,36 @@ const withPatient = (path: string, patientId?: string) =>
  */
 export const api = {
   // ---- Authentication ----
-  /** Creates an account and returns a signed-in session. */
+  /** Which ways of signing in are set up. */
+  signInOptions: () => request<{ googleClientId: string | null }>("/auth/options", {}, false),
+  /** Starts a new account: emails a code to enter with `confirmEmail`. */
   register: (b: {
     email: string;
     password: string;
     displayName: string;
     phone?: string;
     timeZoneId?: string;
-  }) => request<AuthResult>("/auth/register", send("POST", b), false),
-  /** Signs in with email and password. */
+  }) => request<CodeSent>("/auth/register", send("POST", { ...b, confirmEmail: true }), false),
+  /** Signs in with email and password; may ask for an emailed code first. */
   login: (b: { email: string; password: string }) =>
-    request<AuthResult>("/auth/login", send("POST", b), false),
+    request<AuthResult | CodeSent>(
+      "/auth/login",
+      send("POST", { ...b, confirmEmail: true }),
+      false,
+    ),
+  /** Signs in with the ID token Google returned; may ask for an emailed code first. */
+  google: (b: {
+    credential: string;
+    createAccount: boolean;
+    password?: string;
+    timeZoneId?: string;
+  }) => request<AuthResult | CodeSent>("/auth/google", send("POST", b), false),
+  /** Finishes signing in with the emailed code. */
+  confirmEmail: (confirmationId: string, code: string) =>
+    request<AuthResult>("/auth/confirm-email", send("POST", { confirmationId, code }), false),
+  /** Emails a new code. */
+  resendCode: (confirmationId: string) =>
+    request<CodeSent>("/auth/resend-code", send("POST", { confirmationId }), false),
   /** Returns the signed-in user; fails with 401 when the token is invalid. */
   me: () => request<User>("/auth/me"),
   /** Emails a password-reset link (always succeeds to avoid account enumeration). */

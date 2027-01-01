@@ -37,10 +37,17 @@ public sealed class AccessGuard(AppDbContext db, IFeatureFlags features, IPatien
             return;
         }
 
-        var user = await db.Users.Where(u => u.Id == userId).Select(u => new { u.IsDeleted }).FirstOrDefaultAsync();
+        var user = await db.Users.Where(u => u.Id == userId).Select(u => new { u.IsDeleted, u.SessionsValidFrom }).FirstOrDefaultAsync();
         if (user is null || user.IsDeleted)
         {
             context.Result = new UnauthorizedObjectResult(new { message = "This account was closed. Sign up again with the same email to reactivate it." });
+            return;
+        }
+
+        if (user.SessionsValidFrom is { } from
+            && !(long.TryParse(http.User.FindFirstValue("iat"), out var issued) && issued >= from.ToUnixTimeSeconds()))
+        {
+            context.Result = new UnauthorizedObjectResult(new { message = "Your password was changed. Please sign in again." });
             return;
         }
 

@@ -1,15 +1,28 @@
 namespace HealthTracker.Api.Contracts;
-/// <summary>Registration payload.</summary>
-public record RegisterRequest(string Email, string Password, string DisplayName, string? Phone = null, string? TimeZoneId = null);
-/// <summary>Sign-in credentials.</summary>
+/// <summary>Registration payload. <c>ConfirmEmail</c> says the app can ask for the emailed code; older apps leave it out.</summary>
+public record RegisterRequest(string Email, string Password, string DisplayName, string? Phone = null, string? TimeZoneId = null, bool ConfirmEmail = false);
 /// <summary>Sign-in with an email address or a mobile number (<c>Email</c> holds either).</summary>
-public record LoginRequest(string Email, string Password);
+public record LoginRequest(string Email, string Password, bool ConfirmEmail = false);
+/// <summary>An emailed code is needed before signing in: send it to <c>confirm-email</c> with this id.</summary>
+public record EmailCodeSentResponse(Guid ConfirmationId, string Email, int ExpiresInMinutes);
+/// <summary>The code from the email.</summary>
+public record ConfirmEmailRequest(Guid ConfirmationId, string Code);
+/// <summary>Asks for a new code.</summary>
+public record ResendCodeRequest(Guid ConfirmationId);
+/// <summary>Sign-in with Google.</summary>
+/// <param name="Credential">The ID token Google gave the app.</param>
+/// <param name="CreateAccount">Make an account when none uses this email.</param>
+/// <param name="Password">Password of the existing account, when the API asked for it to connect Google.</param>
+/// <param name="TimeZoneId">The device's time zone, for a new account.</param>
+public record GoogleSignInRequest(string Credential, bool CreateAccount = false, string? Password = null, string? TimeZoneId = null);
+/// <summary>Which ways of signing in are set up.</summary>
+public record SignInOptionsResponse(string? GoogleClientId);
 /// <summary>First sign-in of an account an organisation created: the one-time setup code and the new password.</summary>
 public record FirstLoginRequest(string Identifier, string SetupCode, string NewPassword);
 /// <summary>An organisation the user belongs to, with their role there.</summary>
 public record OrgMembershipResponse(Guid Id, string Name, string Role);
 /// <summary>Signed-in session: the user and a JWT bearer token (8 hours).</summary>
-public record AuthResponse(UserResponse User, string Token);
+public record AuthResponse(UserResponse User, string Token, bool IsNewUser = false);
 /// <summary>Public user profile; <c>ProfileImageUrl</c> is a signed URL valid for one hour.</summary>
 public record UserResponse(Guid Id, string Email, string DisplayName, string TimeZoneId = "Asia/Kolkata", string? ProfileImageUrl = null, string Phone = "", bool IsLinkedPatient = false, List<Guid>? LinkedPatientIds = null, bool CanMarkOwnDoses = false,
     bool EnterpriseAccess = false, List<OrgMembershipResponse>? Organizations = null, bool IndividualProfile = false, string? CreatedByOrganization = null, List<Guid>? OrgPatientIds = null);

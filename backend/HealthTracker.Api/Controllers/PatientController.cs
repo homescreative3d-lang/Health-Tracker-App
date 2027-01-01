@@ -1,4 +1,5 @@
 using System.Text.Json;
+using HealthTracker.Api.Infrastructure;
 using HealthTracker.Api.Contracts;
 using HealthTracker.Api.Data;
 using HealthTracker.Api.Models;
@@ -171,6 +172,7 @@ public class PatientController(AppDbContext db, INeonObjectStorage storage, IPat
     /// <summary>Creates a new patient entity from a request (images are uploaded afterwards).</summary>
     static Patient Build(PatientRequest r, Guid uid) => new()
     {
+        Id = Clock.NewId(),
         UserId = uid,
         Name = r.Name.Trim(),
         Dob = ParseDob(r.Dob),

@@ -63,6 +63,10 @@ public class PasswordController(
         if (u is null)
             return BadRequest(new { message = "Account not found." });
         u.PasswordHash = hasher.HashPassword(u, r.NewPassword);
+        // Signs out every phone and browser, in case one of them was lost.
+        u.SessionsValidFrom = DateTimeOffset.UtcNow;
+        // The link was emailed, so opening it proves the address too.
+        u.EmailConfirmedAt ??= DateTimeOffset.UtcNow;
         token.Used = true;
         await db.SaveChangesAsync();
         return Ok(new { message = "Password updated." });

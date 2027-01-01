@@ -1,3 +1,5 @@
+using HealthTracker.Api.Infrastructure;
+
 namespace HealthTracker.Api.Models;
 /// <summary>A registered account (caregiver or self-managing patient), with reminder preferences.</summary>
 public class AppUser
@@ -14,6 +16,10 @@ public class AppUser
     public int NotificationRepeatMinutes { get; set; } = 5;
     public bool FinalNotificationEnabled { get; set; } = true;
     public string AlertMode { get; set; } = "notification";
+    /// <summary>Sessions started before this are refused (set when the password is reset).</summary>
+    public DateTimeOffset? SessionsValidFrom { get; set; }
+    /// <summary>Data is kept on the server too. Only people who use Tended alone can turn it off.</summary>
+    public bool CloudSync { get; set; } = true;
     /// <summary>Object-storage key of the photo (not a URL; signed URLs are generated per response).</summary>
     public string? ProfileImageUrl { get; set; }
     /// <summary>Phone in E.164 format with country code, e.g. +919845012345 (optional).</summary>
@@ -45,6 +51,39 @@ public class AppUser
     public int FailedLoginCount { get; set; }
     public DateTimeOffset? LockedUntil { get; set; }
     public DateTimeOffset? LastLoginAt { get; set; }
+    /// <summary>
+    /// When the person proved they own <see cref="Email"/> (code, reset link or Google). Null for accounts
+    /// made before this was checked; those are never linked to a patient by email until they confirm.
+    /// </summary>
+    public DateTimeOffset? EmailConfirmedAt { get; set; }
+    /// <summary>The connected Google account's permanent id (<c>sub</c>), if any.</summary>
+    public string? GoogleSubject { get; set; }
+}
+
+/// <summary>
+/// A code emailed to someone who has to prove they own an address. For a new account this row holds the
+/// details until the code is entered: nothing is added to <see cref="AppUser"/> before that.
+/// </summary>
+public class EmailCode
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public string Email { get; set; } = "";
+    /// <summary>Salted hash; the code itself is only in the email.</summary>
+    public string CodeHash { get; set; } = "";
+    public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
+    public DateTimeOffset SentAt { get; set; }
+    public DateTimeOffset ExpiresAt { get; set; }
+    /// <summary>Wrong codes entered so far, across resends.</summary>
+    public int Attempts { get; set; }
+    public int Sends { get; set; }
+    /// <summary>The existing account being confirmed; null when signing up.</summary>
+    public Guid? UserId { get; set; }
+    public string DisplayName { get; set; } = "";
+    public string Phone { get; set; } = "";
+    public string? TimeZoneId { get; set; }
+    public string PasswordHash { get; set; } = "";
+    /// <summary>Google account to connect once the code is entered.</summary>
+    public string? GoogleSubject { get; set; }
 }
 
 /// <summary>A person whose medicines are tracked. Owned by one user; shared with that user's approved family members.</summary>
@@ -316,7 +355,7 @@ public class MedicalRecord
     /// <summary>True when the content came from AI extraction (always reviewed by a person before saving).</summary>
     public bool AiExtracted { get; set; }
     public Guid CreatedByUserId { get; set; }
-    public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
+    public DateTimeOffset CreatedAt { get; set; } = Clock.UtcNow;
     public DateTimeOffset UpdatedAt { get; set; } = DateTimeOffset.UtcNow;
 }
 
@@ -344,7 +383,7 @@ public class AuditLog
     public string Summary { get; set; } = "";
     /// <summary>JSON with before/after values.</summary>
     public string DetailsJson { get; set; } = "{}";
-    public DateTimeOffset At { get; set; } = DateTimeOffset.UtcNow;
+    public DateTimeOffset At { get; set; } = Clock.UtcNow;
     /// <summary>The organisation the change (or view) belongs to, for the organisation's audit log.</summary>
     public Guid? OrganizationId { get; set; }
 }
@@ -388,7 +427,7 @@ public class RefillLog
     public Guid ActorUserId { get; set; }
     public string ActorName { get; set; } = "";
     /// <summary>When the stock was obtained (user-supplied, defaults to now).</summary>
-    public DateTimeOffset At { get; set; } = DateTimeOffset.UtcNow;
+    public DateTimeOffset At { get; set; } = Clock.UtcNow;
 }
 
 /// <summary>One AI scan attempt, used to enforce the per-user daily limit.</summary>
@@ -400,3 +439,16 @@ public class AiScanLog
     public bool Succeeded { get; set; }
 }
 
+/// <summary>A change a phone sent, kept so that sending it again has no effect.</summary>
+public class SyncedOperation
+{
+    /// <summary>Id the phone gave the change.</summary>
+    public Guid Id { get; set; }
+    public Guid UserId { get; set; }
+    /// <summary>HTTP status and body of the first answer.</summary>
+    public int Status { get; set; }
+    public string Response { get; set; } = "";
+    /// <summary>Someone else had already recorded something different.</summary>
+    public bool Conflict { get; set; }
+    public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
+}

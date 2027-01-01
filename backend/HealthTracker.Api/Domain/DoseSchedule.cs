@@ -1,4 +1,5 @@
 using System.Text.Json;
+using HealthTracker.Api.Infrastructure;
 using HealthTracker.Api.Models;
 
 namespace HealthTracker.Api.Domain;
@@ -113,7 +114,7 @@ public static class DoseSchedule
     /// <summary>The owner's current local time as <c>HH:mm</c>.</summary>
     /// <param name="zone">Owner's time zone.</param>
     public static string LocalTimeNow(TimeZoneInfo zone) =>
-        TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow, zone).ToString("HH:mm");
+        TimeZoneInfo.ConvertTime(Clock.UtcNow, zone).ToString("HH:mm");
 
     /// <summary>
     /// Converts a dose's local date and time to an absolute instant in the given time zone.
@@ -148,7 +149,7 @@ public static class DoseSchedule
     /// </summary>
     /// <param name="zone">The time zone.</param>
     public static DateOnly LocalToday(TimeZoneInfo zone) =>
-        DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow, zone).DateTime);
+        DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(Clock.UtcNow, zone).DateTime);
 
     /// <summary>
     /// Maps a dose time to the history filter buckets: Morning (&lt;11:30), Noon (&lt;17:00), Evening (&lt;21:00), Night.

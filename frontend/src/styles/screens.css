@@ -1417,3 +1417,50 @@
     font-size: 1.5rem;
   }
 }
+
+/* ---------- Google sign-in and emailed codes ---------- */
+.google-sign-in {
+  display: grid;
+  gap: var(--space-4);
+}
+/* Google measures the space for its button, so it stays laid out (but takes no room) until it's ready. */
+.google-sign-in.waiting {
+  margin-bottom: calc(-1 * var(--space-4));
+  gap: 0;
+}
+.google-button {
+  display: flex;
+  justify-content: center;
+}
+.google-button[hidden] {
+  display: none;
+}
+.google-sign-in:not(.waiting) .google-button {
+  min-height: var(--tap);
+}
+.google-question {
+  display: grid;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  background: var(--primary-tint);
+  border-radius: var(--radius);
+}
+.or-line {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+.or-line::before,
+.or-line::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--border);
+}
+.email-code-input {
+  font-size: 1.5rem;
+  letter-spacing: 0.3em;
+  text-align: center;
+}

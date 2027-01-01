@@ -1,6 +1,7 @@
 using System.Text.Json;
 using HealthTracker.Api.Contracts;
 using HealthTracker.Api.Data;
+using HealthTracker.Api.Infrastructure;
 using HealthTracker.Api.Models;
 using Microsoft.EntityFrameworkCore;
 
@@ -53,7 +54,16 @@ public sealed class AuditTrail(AppDbContext db) : IAuditTrail
             MedicineId = medicineId,
             OrganizationId = orgId,
             Reason = (reason ?? "").Trim(),
-            DetailsJson = details is null ? "{}" : JsonSerializer.Serialize(details)
+            DetailsJson = Details(details)
         });
+    }
+
+    /// <summary>The details, plus when it reached the server if the phone was offline at the time.</summary>
+    private static string Details(object? details)
+    {
+        var node = JsonSerializer.SerializeToNode(details ?? new { })!.AsObject();
+        if (Clock.Synced is not null && DateTimeOffset.UtcNow - Clock.UtcNow > TimeSpan.FromMinutes(2))
+            node["sentAt"] = DateTimeOffset.UtcNow;
+        return node.ToJsonString();
     }
 }

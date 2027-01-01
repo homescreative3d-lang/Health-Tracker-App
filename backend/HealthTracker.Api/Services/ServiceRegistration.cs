@@ -32,8 +32,11 @@ public static class ServiceRegistration
         services.AddScoped<IFeatureFlags, FeatureFlags>();
         services.AddScoped<IPatientLinker, PatientLinker>();
         services.AddScoped<IAiScanQuota, AiScanQuota>();
+        services.AddHttpContextAccessor();
         services.AddScoped<ITokenService, TokenService>();
         services.AddScoped<IAuthService, AuthService>();
+        services.AddScoped<IEmailCodes, EmailCodes>();
+        services.AddHttpClient<IGoogleTokenVerifier, GoogleTokenVerifier>(c => c.Timeout = TimeSpan.FromSeconds(10));
         services.AddScoped<ICareTeamNotifier, CareTeamNotifier>();
         services.AddSingleton<IEmailSender, SmtpEmailSender>();
         services.AddScoped<IDoseService, DoseService>();

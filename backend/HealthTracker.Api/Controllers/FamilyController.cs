@@ -147,9 +147,17 @@ public class FamilyController(AppDbContext db, IPushNotificationService push, IN
         // Joining a family elsewhere is no longer possible: withdraw invitations addressed to this user.
         foreach (var inv in await db.FamilyInvites.Where(i => i.InviteeUserId == U && i.Status == "pending").ToListAsync())
             inv.Status = "expired";
+        await TurnSyncOn();
         await LogFamily(f, "family_created", $"{f.Name} created");
         await db.SaveChangesAsync();
         return Ok(new { f.Id, f.Name });
+    }
+
+    /// <summary>A family can't see doses that stay on one phone, so joining one turns sync on.</summary>
+    async Task TurnSyncOn()
+    {
+        if (await db.Users.FindAsync(U) is { CloudSync: false } me)
+            me.CloudSync = true;
     }
 
     /// <summary>
@@ -269,6 +277,7 @@ public class FamilyController(AppDbContext db, IPushNotificationService push, IN
             db.FamilyMembers.Add(new FamilyMember { FamilyId = inv.FamilyId, UserId = U, Role = "member" });
             foreach (var other in await db.FamilyInvites.Where(i => i.InviteeUserId == U && i.Status == "pending" && i.Id != id).ToListAsync())
                 other.Status = "expired";
+            await TurnSyncOn();
         }
         foreach (var n in await db.Notifications.Where(x => x.UserId == U && x.Type == "family_invite" && x.DataJson.Contains(id.ToString())).ToListAsync())
             n.IsRead = true;

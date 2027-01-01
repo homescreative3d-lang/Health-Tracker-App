@@ -48,6 +48,7 @@ builder.Services.AddCors(options => options.AddPolicy("web", policy => policy
         "https://localhost",
         "http://localhost")
     .AllowAnyHeader()
+    .WithExposedHeaders(SyncedRequests.ConflictHeader)
     .AllowAnyMethod()
     .AllowCredentials()));
 
@@ -70,6 +71,7 @@ app.UseCors("web");
 app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
+app.UseMiddleware<SyncedRequests>();
 app.MapControllers();
 app.MapGet("/api/health", async (AppDbContext db, INeonObjectStorage storage) =>
     await db.Database.CanConnectAsync()

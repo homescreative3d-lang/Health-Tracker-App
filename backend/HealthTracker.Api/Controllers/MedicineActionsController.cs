@@ -1,3 +1,4 @@
+using HealthTracker.Api.Infrastructure;
 using HealthTracker.Api.Contracts;
 using System.Text.Json;
 using HealthTracker.Api.Data;
@@ -234,7 +235,7 @@ public class MedicineActionsController(AppDbContext db, IPatientAccessService ac
             {
                 ValidTo = last.ValidTo is { } to && to < start ? to : start,
                 EndReason = reason,
-                EndedAt = DateTimeOffset.UtcNow
+                EndedAt = Clock.UtcNow
             };
         }
         ScheduleVersions.SetPast(m, kept);
@@ -270,7 +271,7 @@ public class MedicineActionsController(AppDbContext db, IPatientAccessService ac
             return BadRequestMessage("The amount added can't be negative. Enter more than 0.");
         if (request.Quantity == 0 || request.Quantity > 100000)
             return BadRequestMessage("Enter how much you added (more than 0).");
-        var at = DateTimeOffset.UtcNow;
+        var at = Clock.UtcNow;
         if (!string.IsNullOrWhiteSpace(request.Date))
         {
             if (!DateOnly.TryParse(request.Date, out var d) || d > DateOnly.FromDateTime(DateTime.UtcNow).AddDays(1))
