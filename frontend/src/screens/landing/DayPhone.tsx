@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { BellRing, Check, CloudOff, Package, Pill, Plus } from "lucide-react";
+import { BellRing, Check, CloudOff, Package, Plus } from "lucide-react";
+import { CapsuleIcon } from "../../components/CapsuleIcon";
 import type { DayMoment } from "./landingContent";
 
 /** One medicine line, as on the app's own screens. */
@@ -7,7 +8,7 @@ function Row({ name, note, done }: { name: string; note: string; done?: boolean 
   return (
     <div className="ph-row">
       <span className="ph-icon">
-        <Pill size={15} aria-hidden="true" />
+        <CapsuleIcon size={17} aria-hidden="true" />
       </span>
       <span>
         <b>{name}</b>
@@ -86,7 +87,7 @@ export function DayPhone({ moment, clock }: { moment: DayMoment["id"]; clock: st
                 onClick={() => setOffline(!offline)}
               >
                 <span className="ph-icon">
-                  <Pill size={15} aria-hidden="true" />
+                  <CapsuleIcon size={17} aria-hidden="true" />
                 </span>
                 <span>
                   <b>Vitamin D3</b>

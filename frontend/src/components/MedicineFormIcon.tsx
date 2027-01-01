@@ -1,4 +1,5 @@
-import { Droplets, Package, Pill, Syringe, Wind } from "lucide-react";
+import { Droplets, Package, Syringe, Wind } from "lucide-react";
+import { CapsuleIcon } from "./CapsuleIcon";
 
 /**
  * Icon representing a medicine's form (pill, injection, drops...).
@@ -18,6 +19,6 @@ export function MedicineFormIcon({ form, size = 21 }: { form: string; size?: num
     case "other":
       return <Package size={size} aria-hidden="true" />;
     default:
-      return <Pill size={size} aria-hidden="true" />;
+      return <CapsuleIcon size={size} aria-hidden="true" />;
   }
 }
