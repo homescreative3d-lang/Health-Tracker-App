@@ -1,7 +1,9 @@
 import { useState } from "react";
 import type { FormEvent } from "react";
 import { Eye, EyeOff, Lock, Mail } from "lucide-react";
-import { api, ApiError, type AuthResult } from "../../api";
+import { api, ApiError, type AuthResult, type CodeSent } from "../../api";
+import { EmailCodeForm } from "./EmailCodeForm";
+import { GoogleSignIn } from "./GoogleSignIn";
 import { SetupCodeForm } from "./SetupCodeForm";
 import { Field } from "../../components/Field";
 import { InlineError } from "../../components/InlineError";
@@ -36,7 +38,12 @@ export function LoginScreen({
     [busy, setBusy] = useState(false),
     [localError, setLocalError] = useState(""),
     // First sign-in with a setup code from a care provider.
-    [setup, setSetup] = useState(false);
+    [setup, setSetup] = useState(false),
+    // Waiting for the code we emailed.
+    [codeSent, setCodeSent] = useState<CodeSent>();
+  /** Opens the app, or asks for the emailed code first. */
+  const finish = async (r: AuthResult | CodeSent) =>
+    "token" in r ? onSuccess(r, !!r.isNewUser) : setCodeSent(r);
   /** Validates the form and calls the login or register endpoint. */
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -67,7 +74,7 @@ export function LoginScreen({
               displayName: name.trim(),
               phone: phone || undefined,
             });
-      await onSuccess(r, mode === "signup");
+      await finish(r);
     } catch (e) {
       if (e instanceof ApiError && e.code === "setup_required") {
         setSetup(true);
@@ -94,7 +101,9 @@ export function LoginScreen({
           <li>Shared with family, with consent</li>
         </ul>
       </div>
-      {setup ? (
+      {codeSent ? (
+        <EmailCodeForm sent={codeSent} onSuccess={finish} onBack={() => setCodeSent(undefined)} />
+      ) : setup ? (
         <SetupCodeForm
           initialIdentifier={email}
           onSuccess={(r) => onSuccess(r, false)}
@@ -138,6 +147,12 @@ export function LoginScreen({
               Sign up
             </button>
           </div>
+          <GoogleSignIn
+            signUp={mode === "signup"}
+            canCreate
+            onResult={finish}
+            onSetupCode={() => setSetup(true)}
+          />
           {mode === "signup" && (
             <Field label="Your name">
               <input
@@ -200,7 +215,7 @@ export function LoginScreen({
             {busy ? (
               <>
                 <span className="spinner" aria-hidden="true" />
-                Signing in…
+                {mode === "signin" ? "Signing in…" : "Sending a code…"}
               </>
             ) : mode === "signin" ? (
               "Log in"

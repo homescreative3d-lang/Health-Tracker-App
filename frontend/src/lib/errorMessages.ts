@@ -18,7 +18,23 @@ const MESSAGES: Record<string, string> = {
 };
 
 /** Codes whose server message is specific and user-facing (shown as sent). */
-const SERVER_WORDED = new Set(["validation_error", "conflict"]);
+const SERVER_WORDED = new Set([
+  "validation_error",
+  "conflict",
+  "invalid_login",
+  "invalid_setup_code",
+  "setup_required",
+  "code_wrong",
+  "code_expired",
+  "code_ended",
+  "too_many_codes",
+  "email_unavailable",
+  "google_invalid",
+  "google_unavailable",
+  "google_no_account",
+  "google_password_needed",
+  "google_other_account",
+]);
 
 /**
  * Maps an HTTP status to an error code when the server sent none.

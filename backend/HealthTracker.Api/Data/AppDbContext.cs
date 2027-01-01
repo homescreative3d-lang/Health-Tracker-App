@@ -32,6 +32,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
     public DbSet<OrgMember> OrgMembers => Set<OrgMember>();
     public DbSet<PatientAssignment> PatientAssignments => Set<PatientAssignment>();
     public DbSet<SupportTicket> SupportTickets => Set<SupportTicket>();
+    public DbSet<EmailCode> EmailCodes => Set<EmailCode>();
 
     /// <summary>Configures unique and lookup indexes.</summary>
     protected override void OnModelCreating(ModelBuilder b)
@@ -49,6 +50,10 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
         b.Entity<RefillLog>().Property(x => x.Quantity).HasPrecision(12, 3);
         b.Entity<RefillLog>().Property(x => x.StockAfter).HasPrecision(12, 3);
         b.Entity<AppUser>().HasIndex(x => x.Email).IsUnique();
+        b.Entity<AppUser>().HasIndex(x => x.GoogleSubject).IsUnique();
+        b.Entity<EmailCode>().HasIndex(x => x.Email);
+        // Two guesses at the same moment can't both count as one.
+        b.Entity<EmailCode>().Property(x => x.Attempts).IsConcurrencyToken();
         b.Entity<Patient>().HasIndex(x => x.UserId);
         b.Entity<Medicine>().HasIndex(x => x.PatientId);
         b.Entity<DoseEvent>().HasIndex(x => new { x.PatientId, x.MedicineId, x.Date, x.Time }).IsUnique();

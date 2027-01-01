@@ -63,6 +63,8 @@ public class PasswordController(
         if (u is null)
             return BadRequest(new { message = "Account not found." });
         u.PasswordHash = hasher.HashPassword(u, r.NewPassword);
+        // The link was emailed, so opening it proves the address too.
+        u.EmailConfirmedAt ??= DateTimeOffset.UtcNow;
         token.Used = true;
         await db.SaveChangesAsync();
         return Ok(new { message = "Password updated." });

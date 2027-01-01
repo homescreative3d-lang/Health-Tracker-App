@@ -147,6 +147,10 @@ The medical history timeline can read a photographed or uploaded prescription an
 
 The key stays on the server and is sent in a request header, never in a URL. Images and extracted health data are never logged.
 
+## Google sign-in and email codes
+
+Sign-up needs a code sent by email, so SMTP must be configured. Google sign-in appears when `Google__ClientId` is set. See [setup and rules](docs/GOOGLE_SIGN_IN.md).
+
 ## Feature flags
 
 - **Default:** every feature is on.

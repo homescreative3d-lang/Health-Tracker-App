@@ -45,6 +45,39 @@ public class AppUser
     public int FailedLoginCount { get; set; }
     public DateTimeOffset? LockedUntil { get; set; }
     public DateTimeOffset? LastLoginAt { get; set; }
+    /// <summary>
+    /// When the person proved they own <see cref="Email"/> (code, reset link or Google). Null for accounts
+    /// made before this was checked; those are never linked to a patient by email until they confirm.
+    /// </summary>
+    public DateTimeOffset? EmailConfirmedAt { get; set; }
+    /// <summary>The connected Google account's permanent id (<c>sub</c>), if any.</summary>
+    public string? GoogleSubject { get; set; }
+}
+
+/// <summary>
+/// A code emailed to someone who has to prove they own an address. For a new account this row holds the
+/// details until the code is entered: nothing is added to <see cref="AppUser"/> before that.
+/// </summary>
+public class EmailCode
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public string Email { get; set; } = "";
+    /// <summary>Salted hash; the code itself is only in the email.</summary>
+    public string CodeHash { get; set; } = "";
+    public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
+    public DateTimeOffset SentAt { get; set; }
+    public DateTimeOffset ExpiresAt { get; set; }
+    /// <summary>Wrong codes entered so far, across resends.</summary>
+    public int Attempts { get; set; }
+    public int Sends { get; set; }
+    /// <summary>The existing account being confirmed; null when signing up.</summary>
+    public Guid? UserId { get; set; }
+    public string DisplayName { get; set; } = "";
+    public string Phone { get; set; } = "";
+    public string? TimeZoneId { get; set; }
+    public string PasswordHash { get; set; } = "";
+    /// <summary>Google account to connect once the code is entered.</summary>
+    public string? GoogleSubject { get; set; }
 }
 
 /// <summary>A person whose medicines are tracked. Owned by one user; shared with that user's approved family members.</summary>

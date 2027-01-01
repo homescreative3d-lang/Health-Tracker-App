@@ -10,9 +10,11 @@ import {
   UserRound,
   UsersRound,
 } from "lucide-react";
-import { api, ApiError, type AuthResult } from "../../api";
+import { api, ApiError, type AuthResult, type CodeSent } from "../../api";
 import { Field } from "../../components/Field";
 import { InlineError } from "../../components/InlineError";
+import { EmailCodeForm } from "../auth/EmailCodeForm";
+import { GoogleSignIn } from "../auth/GoogleSignIn";
 import { SetupCodeForm } from "../auth/SetupCodeForm";
 
 /**
@@ -37,6 +39,10 @@ export function EnterpriseLogin({
   const [error, setError] = useState("");
   const [errors, setErrors] = useState<{ identifier?: string; password?: string }>({});
   const [setup, setSetup] = useState(false);
+  const [codeSent, setCodeSent] = useState<CodeSent>();
+
+  /** Opens the workspace, or asks for the emailed code first. */
+  const finish = async (r: AuthResult | CodeSent) => ("token" in r ? onSuccess(r) : setCodeSent(r));
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -48,8 +54,7 @@ export function EnterpriseLogin({
     if (Object.keys(problems).length) return;
     setBusy(true);
     try {
-      const r = await api.login({ email: identifier.trim(), password });
-      await onSuccess(r);
+      await finish(await api.login({ email: identifier.trim(), password }));
     } catch (x) {
       if (x instanceof ApiError && x.code === "setup_required") {
         setSetup(true);
@@ -86,7 +91,13 @@ export function EnterpriseLogin({
           </li>
         </ul>
       </div>
-      {setup ? (
+      {codeSent ? (
+        <EmailCodeForm
+          sent={codeSent}
+          onSuccess={onSuccess}
+          onBack={() => setCodeSent(undefined)}
+        />
+      ) : setup ? (
         <SetupCodeForm
           initialIdentifier={identifier}
           onSuccess={onSuccess}
@@ -100,6 +111,7 @@ export function EnterpriseLogin({
               <p className="muted">Use the account your organisation knows you by.</p>
             </div>
           </div>
+          <GoogleSignIn canCreate={false} onResult={finish} onSetupCode={() => setSetup(true)} />
           <Field label="Work email or mobile number" required error={errors.identifier}>
             <div className="icon-input">
               <UserRound aria-hidden="true" />

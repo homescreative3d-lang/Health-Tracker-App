@@ -35,7 +35,7 @@ public class PortalAndAccountTests
     {
         await using var db = Db();
         var caregiver = new AppUser { Email = "carer@example.com", DisplayName = "Carer" };
-        var patientUser = new AppUser { Email = "kamala@example.com", DisplayName = "Kamala" };
+        var patientUser = new AppUser { Email = "kamala@example.com", DisplayName = "Kamala", EmailConfirmedAt = DateTimeOffset.UtcNow };
         var patient = new Patient { UserId = caregiver.Id, Name = "Kamala", Email = "kamala@example.com" };
         db.AddRange(caregiver, patientUser, patient);
         await db.SaveChangesAsync();

@@ -373,7 +373,10 @@ export type HistoryRow = {
   actionedByName?: string | null;
 };
 /** Response returned by `/auth/login` and `/auth/register`. */
-export type AuthResult = { user: User; token: string };
+export type AuthResult = { user: User; token: string; isNewUser?: boolean };
+
+/** A code was emailed; send it with this id to finish signing in. */
+export type CodeSent = { confirmationId: string; email: string; expiresInMinutes: number };
 
 /** Per-user reminder settings returned by `/notifications/settings`. */
 export type NotificationSettingsData = {

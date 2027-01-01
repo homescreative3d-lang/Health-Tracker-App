@@ -11,6 +11,7 @@ namespace HealthTracker.Api.Services;
 /// <list type="bullet">
 /// <item>When a caregiver sets a patient's email and an account with that email exists, it is linked.</item>
 /// <item>When someone signs up or logs in with an email that a patient record carries, they are linked.</item>
+/// <item>Only confirmed emails link (<see cref="AppUser.EmailConfirmedAt"/>); others link once their owner confirms.</item>
 /// <item>Linked users get a read-only view of that patient (enforced by <c>AccessGuard</c>) until the
 /// caregiver/admin removes or changes the email, which unlinks them.</item>
 /// <item>Both sides are notified, so a link never happens silently.</item>
@@ -31,6 +32,9 @@ public sealed class PatientLinker(AppDbContext db, IPushNotificationService push
     /// <inheritdoc />
     public async Task LinkByEmailAsync(AppUser user, CancellationToken ct = default)
     {
+        // An unconfirmed email is only a claim: anyone could have typed it.
+        if (user.EmailConfirmedAt is null)
+            return;
         var email = user.Email.Trim().ToLowerInvariant();
         var patients = await db.Patients.Where(p => p.Email == email && p.LinkedUserId == null && p.UserId != user.Id).ToListAsync(ct);
         foreach (var p in patients)
@@ -53,7 +57,7 @@ public sealed class PatientLinker(AppDbContext db, IPushNotificationService push
 
         if (email.Length > 0)
         {
-            var user = await db.Users.FirstOrDefaultAsync(u => u.Email == email && !u.IsDeleted && u.Id != patient.UserId, ct);
+            var user = await db.Users.FirstOrDefaultAsync(u => u.Email == email && u.EmailConfirmedAt != null && !u.IsDeleted && u.Id != patient.UserId, ct);
             if (user is not null)
                 await Link(patient, user, ct);
         }
