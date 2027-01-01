@@ -497,27 +497,6 @@
   gap: 8px;
 }
 
-/* Landing: Enterprise and help */
-.enterprise-role-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-  gap: var(--space-4);
-  margin-bottom: var(--space-6);
-}
-.enterprise-role > svg,
-.help-grid .feature-card > svg {
-  color: var(--primary);
-}
-.enterprise-split {
-  align-items: center;
-}
-.enterprise-cta-card {
-  padding: var(--space-6);
-  display: grid;
-  gap: var(--space-3);
-  justify-items: start;
-}
-
 /* ================= Help button and panel ================= */
 .help-fab {
   position: fixed;
